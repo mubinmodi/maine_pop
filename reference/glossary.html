@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Course Glossary</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<main>
+<p class="kicker">Reference · Dhana et al. 2023</p>
+<h1>Glossary</h1>
+<p class="dek">The terms this course uses, in the paper's sense. Lessons stick to these definitions.</p>
+
+<dl class="glossary">
+  <dt id="ad-dementia">AD dementia</dt>
+  <dd>Alzheimer's disease dementia: clinically diagnosed dementia attributed to Alzheimer's disease. The paper estimates AD dementia, not all dementias, and not mild cognitive impairment.</dd>
+
+  <dt id="prevalence">Prevalence</dt>
+  <dd>The share of a population that <em>has</em> the condition at a point in time (here, 2020, among adults aged 65 and over). Not to be confused with <a href="#incidence">incidence</a>.</dd>
+
+  <dt id="incidence">Incidence</dt>
+  <dd>The rate of <em>new</em> cases over a period. The paper does not estimate incidence. It appears only in the limitations (reference 29 of the paper).</dd>
+
+  <dt id="number">Number of people with AD</dt>
+  <dd>Prevalence × the size of the 65+ population. This is what drives the "most people" lists (California, Florida, Texas), while prevalence drives the "highest rate" lists (Maryland, New York, Mississippi).</dd>
+
+  <dt id="chap">CHAP (Chicago Health and Aging Project)</dt>
+  <dd>A prospective population-based cohort of residents aged 65 and over in a biracial area of Chicago's South Side, run from 1993 to 2012. 10,342 participants had demographic and cognitive data, and 63% were Black. It is the only source of risk estimates in the paper. <a href="https://pubmed.ncbi.nlm.nih.gov/14646025/">Design paper</a>.</dd>
+
+  <dt id="likelihood-score">Likelihood score</dt>
+  <dd>For each CHAP assessment, the modelled probability (0 to 1) that the person would be diagnosed with AD dementia at that visit. It was built from four brief cognitive tests and demographics, calibrated on 2,794 participants who had full clinical evaluations. It is the regression's outcome variable. <a href="https://doi.org/10.1212/WNL.0000000000008731">Rajan 2020</a>.</dd>
+
+  <dt id="gam">Generalized additive quasibinomial model</dt>
+  <dd>A logistic-type regression that accepts an outcome between 0 and 1 (the likelihood score) rather than only 0/1, with person-specific random effects for repeated visits. Its coefficients are on the log-odds scale, as in Table 1.</dd>
+
+  <dt id="inverse-logit">Inverse logit</dt>
+  <dd><span class="mono">exp(xβ) / (1 + exp(xβ))</span>. Turns a cell's summed log-odds into a probability, which is that cell's prevalence.</dd>
+
+  <dt id="cell">Cell</dt>
+  <dd>One combination of age band (65–69, 70–74, 75–79, 80–84, 85+) × sex × race/ethnicity within a county. The model gives each cell a prevalence, and the county's prevalence is the population-weighted average of its cells.</dd>
+
+  <dt id="nchs">NCHS bridged-race postcensal estimates (2020)</dt>
+  <dd>County population counts by age, sex, race and Hispanic origin, produced by the Census Bureau with the National Center for Health Statistics. "Bridged" means the 31 census race categories are mapped onto four (White, Black, American Indian/Alaska Native, Asian/Pacific Islander). These counts are the x in xβ.</dd>
+
+  <dt id="education-adjustment">Education adjustment</dt>
+  <dd>The model includes years of schooling (OR 0.67 per 3.5 years). NCHS has no education data, so the paper assumes 12 years for everyone in every county.</dd>
+
+  <dt id="model-based">Model-based estimate</dt>
+  <dd>A number calculated by applying a fitted model to population data, rather than counted from records or surveys. The paper's estimates are model-based, so their uncertainty comes from the model as well as the data.</dd>
+</dl>
+
+<nav class="course" aria-label="Course">
+  <a href="../lessons/0001-from-one-chicago-cohort-to-every-county.html">Lesson 1: From one Chicago cohort to every county</a> · <a href="paper-at-a-glance.html">Paper at a glance</a>
+</nav>
+</main>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper at a Glance</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<main>
+<p class="kicker">Reference · one page</p>
+<h1>Dhana et al. 2023 at a glance</h1>
+<p class="dek">Prevalence of Alzheimer's disease dementia in the 50 US states and 3,142 counties. <em>Alzheimer's &amp; Dementia</em> 19:4388–4395. <a href="https://doi.org/10.1002/alz.13081">doi:10.1002/alz.13081</a></p>
+
+<h2>In one sentence</h2>
+<p>Risk coefficients from one Chicago cohort, applied to the 2020 age × sex × race/ethnicity makeup of every US county, give a model-based <a href="glossary.html#prevalence">prevalence</a> and <a href="glossary.html#number">number</a> of people aged 65+ with <a href="glossary.html#ad-dementia">AD dementia</a> in each county and state.</p>
+
+<h2>The pipeline</h2>
+<ol class="pipeline">
+  <li><p class="what">CHAP</p><p class="how">10,342 people, 36,408 assessments, 1993–2012 → <a href="glossary.html#likelihood-score">likelihood score</a> 0–1</p></li>
+  <li><p class="what">Regression</p><p class="how">Score ~ age band + sex + race/ethnicity + education → β</p></li>
+  <li><p class="what">NCHS 2020</p><p class="how">Each county <a href="glossary.html#cell">cell</a>: <span class="mono">invlogit(xβ)</span>, education fixed at 12 years</p></li>
+  <li><p class="what">Sum</p><p class="how">× population → county counts → state totals</p></li>
+</ol>
+
+<h2>Table 1: the model</h2>
+<table>
+  <tr><th>Term</th><th class="num">β</th><th class="num">OR (95% CI)</th></tr>
+  <tr><td>Intercept</td><td class="num">−3.455</td><td class="num">n/a</td></tr>
+  <tr><td>Age 70–74 (vs 65–69)</td><td class="num">0.577</td><td class="num">1.78 (1.64–1.93)</td></tr>
+  <tr><td>Age 75–79</td><td class="num">1.126</td><td class="num">3.08 (2.85–3.33)</td></tr>
+  <tr><td>Age 80–84</td><td class="num">1.800</td><td class="num">6.05 (5.59–6.55)</td></tr>
+  <tr><td>Age 85+</td><td class="num">2.693</td><td class="num">14.78 (13.63–16.04)</td></tr>
+  <tr><td>Women (vs men)</td><td class="num">0.123</td><td class="num">1.13 (1.08–1.18)</td></tr>
+  <tr><td>Black (vs White)</td><td class="num">0.915</td><td class="num">2.50 (2.37–2.63)</td></tr>
+  <tr><td>Hispanic (vs White)</td><td class="num">0.548</td><td class="num">1.73 (1.40–2.13)</td></tr>
+  <tr><td>Education, per SD (3.5 yrs)</td><td class="num">−0.398</td><td class="num">0.67 (0.66–0.69)</td></tr>
+</table>
+
+<h2>Headline results</h2>
+<table>
+  <tr><th>List</th><th>Top entries</th></tr>
+  <tr><td>Highest state prevalence</td><td>Maryland 12.9%, New York 12.7%, Mississippi 12.5%, Florida 12.5%</td></tr>
+  <tr><td>Most people, states</td><td>California 720K, Florida 580K, Texas 459K</td></tr>
+  <tr><td>Highest county prevalence (65+ pop ≥ 10,000)</td><td>Miami-Dade FL, Baltimore city MD, Bronx NY, all 16.6%</td></tr>
+  <tr><td>Most people, counties</td><td>Los Angeles 190K, Cook IL 108K, Maricopa AZ 81K</td></tr>
+  <tr><td>Region</td><td>Highest prevalence in the East and Southeast</td></tr>
+</table>
+
+<h2>Main assumptions and limitations</h2>
+<ul>
+  <li>Risk comes from <strong>one cohort</strong> (Chicago) and is applied nationwide.</li>
+  <li>Only age, sex, race/ethnicity and education enter the model. There are <strong>no cardiovascular or lifestyle factors</strong>.</li>
+  <li>Asian American and American Indian/Alaska Native people are <strong>assumed to have White-level risk</strong>.</li>
+  <li>Only <strong>132 Hispanic</strong> participants (1.3%), hence the wide CI on that OR.</li>
+  <li>Education is <strong>fixed at 12 years</strong> everywhere, because NCHS has no education data.</li>
+</ul>
+
+<nav class="course" aria-label="Course">
+  <a href="../lessons/0001-from-one-chicago-cohort-to-every-county.html">Lesson 1</a> · <a href="glossary.html">Glossary</a>
+</nav>
+</main>
+</body>
+</html>

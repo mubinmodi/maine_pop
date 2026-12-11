@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dhana 2023, One Page</title>
+<link rel="stylesheet" href="assets/course.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Dhana et al. 2023 · the whole paper on one page</p>
+<h1>Alzheimer's dementia in every US state and county</h1>
+<p class="dek">How one Chicago study became 3,142 county estimates, what the results say, and how far to trust them.</p>
+<div class="meta"><span>About 25 minutes</span><span>Paper: <a href="https://doi.org/10.1002/alz.13081"><em>Alzheimer's &amp; Dementia</em> 19:4388–4395</a></span><span>Every chart is interactive: hover, tap or tab through it</span></div>
+
+<div class="tiles">
+  <div class="tile"><div class="label">Counties estimated</div><div class="value">3,142</div><div class="foot">plus all 50 states, adults 65+</div></div>
+  <div class="tile"><div class="label">Highest state prevalence</div><div class="value">12.9%</div><div class="foot">Maryland</div></div>
+  <div class="tile"><div class="label">Most people with AD</div><div class="value">720K</div><div class="foot">California</div></div>
+  <div class="tile"><div class="label">Highest county prevalence</div><div class="value">16.6%</div><div class="foot">Miami-Dade, Baltimore city, Bronx</div></div>
+</div>
+
+<p class="takeaway">In one sentence: the authors fit a risk model on one Chicago cohort, using only age, sex, race/ethnicity and education, then applied it to the 2020 population of every US county. The maps they produce are therefore maps of <strong>who lives where</strong>, seen through that model.</p>
+
+<ol class="toc">
+  <li><a href="#why">Why the paper exists</a></li>
+  <li><a href="#how">How the estimate is built</a></li>
+  <li><a href="#model">What the model learned</a></li>
+  <li><a href="#try">Try the model yourself</a></li>
+  <li><a href="#rebuild">Check: the model rebuilds the paper</a></li>
+  <li><a href="#rate-count">Highest rate vs most people</a></li>
+  <li><a href="#routes">Two routes to the top</a></li>
+  <li><a href="#sure">How sure are the numbers?</a></li>
+  <li><a href="#assumptions">Assumptions that could bias it</a></li>
+  <li><a href="#fits">Where it fits</a></li>
+  <li><a href="#glossary">Glossary</a> · <a href="#sources">Sources</a></li>
+</ol>
+
+<!-- ============ PART 1 ============ -->
+<p class="part">Part 1 · The method</p>
+
+<h2 id="why">1. Why the paper exists</h2>
+<p>Health departments plan Alzheimer's care state by state and county by county. The paper cites costs of about $321 billion in 2022. But the US has no surveillance system that counts people with Alzheimer's dementia in each place.<sup class="cite"><a href="#s1">1</a></sup> Medical records and Medicare claims miss people. Claims and surveys agree on only about half of cases, and they disagree most for Black and Hispanic people. Stigma also keeps some people from seeking a diagnosis.<sup class="cite"><a href="#s1">1</a></sup></p>
+<p>So the authors don't count cases. They <strong>model</strong> them.</p>
+
+<h2 id="how">2. How the estimate is built</h2>
+<figure>
+<ol class="pipeline">
+  <li>
+    <p class="what">Measure risk in one place</p>
+    <p class="how">CHAP followed <span class="num">10,342</span> adults aged 65 and over on Chicago's South Side, with <span class="num">36,408</span> cognitive assessments from 1993 to 2012. Each assessment gets a 0–1 <a href="#g-score">likelihood score</a> of AD dementia.</p>
+  </li>
+  <li>
+    <p class="what">Learn what predicts it</p>
+    <p class="how">A quasibinomial GAM regresses the score on age band, sex, race/ethnicity and education. The output is a set of coefficients β (Table 1).</p>
+  </li>
+  <li>
+    <p class="what">Apply it to every county</p>
+    <p class="how">NCHS 2020 estimates split each county's 65+ population into <a href="#g-cell">cells</a> (age band × sex × race/ethnicity). Each cell's prevalence is <span class="mono">invlogit(xβ)</span>.</p>
+  </li>
+  <li>
+    <p class="what">Add it up</p>
+    <p class="how">Prevalence × population gives the number of people with AD in each county. Adding up the counties gives each state.</p>
+  </li>
+</ol>
+<figcaption>Methods §2.5 of the paper.<sup class="cite"><a href="#s1">1</a></sup> The likelihood score was built earlier from four brief cognitive tests, calibrated on 2,794 CHAP participants who had full clinical evaluations.<sup class="cite"><a href="#s3">3</a></sup></figcaption>
+</figure>
+<p>Step 3 is the key one. The model never sees anything about a county except <em>who lives there</em>. It doesn't know about diabetes rates, income, hospitals or air quality. It only knows the county's mix of age, sex and race/ethnicity.</p>
+
+<h2 id="model">3. What the model learned</h2>
+<p>This is Table 1 as a chart. Age dominates: people aged 85 and over have almost fifteen times the odds of people aged 65 to 69. Being Black (OR 2.5) or Hispanic (1.73) comes next. Sex barely matters (1.13). More schooling lowers the odds (0.67 per 3.5 years).</p>
+<figure class="panel">
+  <div id="forest"></div>
+  <figcaption>Odds ratios from Table 1, with 95% CIs (most are narrower than the dot). The vertical rule is OR = 1. Look at Hispanic: its interval is far wider than any other, because CHAP had only 132 Hispanic participants (1.3%). This becomes important in <a href="#sure">section 8</a>. The intercept is −3.455, so a White man aged 65–69 with average schooling has a modelled probability of <span id="baseRisk"></span>.</figcaption>
+</figure>
+
+<h2 id="try">4. Try the model yourself</h2>
+<p>This is the Table 1 model running in your browser. Describe a county's 65+ population with the sliders, or load a real place from the paper's tables.</p>
+<figure class="panel" id="calc">
+  <div class="chips" id="presets" role="group" aria-label="Load a real place"></div>
+  <div class="controls">
+    <div class="control"><label for="p85">Aged 85+ <output id="p85o"></output></label><input id="p85" type="range" min="5" max="20" step="0.1"></div>
+    <div class="control"><label for="women">Women <output id="womeno"></output></label><input id="women" type="range" min="50" max="62" step="0.1"></div>
+    <div class="control"><label for="black">Black <output id="blacko"></output></label><input id="black" type="range" min="0" max="70" step="0.1"></div>
+    <div class="control"><label for="hispanic">Hispanic <output id="hispanico"></output></label><input id="hispanic" type="range" min="0" max="80" step="0.1"></div>
+  </div>
+  <div class="readout">
+    <div><div class="hero" id="prev"></div><div class="sub">modelled prevalence of AD dementia, ages 65+</div></div>
+    <div class="sub" id="compare"></div>
+  </div>
+  <h3>Where the cases come from</h3>
+  <div class="legend" id="ageLegend"></div>
+  <div id="shares"></div>
+  <figcaption>The 65–84 age bands follow the US 2020 age structure<sup class="cite"><a href="#s4">4</a></sup> and the 85+ share comes from the slider. The traits are treated as independent, and education is held at the CHAP average. Hover a segment for the risk within that age band.</figcaption>
+</figure>
+<div class="callout">
+  <span class="label">Things to try</span>
+  <p>1. Load <strong>Maricopa, AZ</strong> (11.1%). To reach Maryland's 12.9% by changing age alone, the 85+ share has to climb from 11.5% to about 18%. Changing race alone, the Black share has to climb from 3.5% to about 22%.</p>
+  <p>2. Watch the lower bar. People aged 85+ are about 1 in 8 older residents but about 1 in 3 of the people with AD.</p>
+  <p>3. Load <strong>Palm Beach, FL</strong>, the oldest place in the tables (17.4% aged 85+). It still only reaches 13.8%. Compare it with Baltimore city.</p>
+</div>
+
+<h2 id="rebuild">5. Check: the model rebuilds the paper</h2>
+<p>Here is the same calculation for every row in Tables 2 and 3, next to the paper's own estimate. If the method really is "Table 1 applied to demographics", the dots should nearly overlap.</p>
+<figure class="panel">
+  <div class="legend"><span><i class="swatch" style="background:var(--series-1)"></i>Paper, with 95% CI</span><span><i class="swatch" style="background:var(--series-2)"></i>Our rebuild from Table 1</span></div>
+  <div id="dumbbell"></div>
+  <figcaption>All 34 rows land within 0.6 points. The paper does better than our shortcut in two ways. It used the real joint counts (for example, women aged 85+ specifically, rather than "share 85+" × "share women"). And it computed each county separately before adding them into states.</figcaption>
+  <details><summary>Show as a table</summary><table id="dumbTable"></table></details>
+</figure>
+
+<!-- ============ PART 2 ============ -->
+<p class="part">Part 2 · The results</p>
+
+<h2 id="rate-count">6. Highest rate vs most people</h2>
+<p>The paper prints two top-10 lists for states and two for counties: highest <a href="#g-prev">prevalence</a>, and most <a href="#g-number">people with AD</a>. The lists differ because <strong>people with AD = prevalence × population</strong>, and population varies far more than prevalence does. Across these 15 states, prevalence only runs from 11.2% to 12.9%, but the 65+ population runs from 0.5 million to 6 million.</p>
+<figure class="panel">
+  <div class="chips" id="scatterToggle" role="group" aria-label="Show states or counties">
+    <button class="chip" type="button" data-kind="state" aria-pressed="true">States (Table 2)</button>
+    <button class="chip" type="button" data-kind="county" aria-pressed="false">Counties (Table 3)</button>
+  </div>
+  <div class="legend">
+    <span><i class="swatch" style="background:var(--series-1)"></i>Top 10 by prevalence only</span>
+    <span><i class="swatch" style="background:var(--series-2)"></i>Top 10 by number only</span>
+    <span><i class="swatch" style="background:var(--series-3)"></i>On both lists</span>
+  </div>
+  <div id="scatter"></div>
+  <figcaption>The x axis is the 65+ population on a log scale. Each grey curve joins places with the same number of people with AD (its label gives the number). Moving right along the bottom of the chart adds far more people than moving up adds percentage points.</figcaption>
+  <details><summary>Show as a table</summary><table id="rcTable"></table></details>
+</figure>
+<p>Some examples. Mississippi has the third-highest rate (12.5%) but only 62,500 people with AD. California has an average rate (12.0%) and the most people, about 720,000. Among counties, Los Angeles has 190,000 people with AD at 13.2%, while Dougherty County, Georgia, is at 15.3% with about 2,300. The county list only includes counties with at least 10,000 residents aged 65+.</p>
+<p>The paper's maps (Figures 1 and 2, pp. 4391–4392) show the same split. Prevalence is highest in the East and Southeast. Alaska and much of the Mountain West and northern Plains sit near the bottom, around 9–10% for states. The map of counts mostly shows where the most people live.</p>
+
+<h2 id="routes">7. Two routes to the top</h2>
+<p>Look at the ten counties with the highest prevalence. Since the model only knows demographics, each one must have an unusual mix of residents, and they fall into two groups.</p>
+<figure class="panel">
+  <div class="legend">
+    <span><i class="swatch sq" style="background:var(--series-1)"></i>Black</span>
+    <span><i class="swatch sq" style="background:var(--series-2)"></i>Hispanic</span>
+    <span><i class="swatch sq" style="background:var(--neutral)"></i>White and all others</span>
+  </div>
+  <div id="routesChart"></div>
+  <figcaption>Race/ethnicity of residents aged 65+ in the top 10 prevalence counties (Table 3), with each county's prevalence on the right.</figcaption>
+</figure>
+<ul>
+  <li><strong>Mostly Black:</strong> Baltimore city, Prince George's, Hinds, Orleans Parish, Dougherty and Orangeburg are all over half Black. The Black odds ratio (2.5) lifts them to 15–17%.</li>
+  <li><strong>Mostly Hispanic:</strong> Miami-Dade, Imperial and El Paso are 70–79% Hispanic. The Hispanic odds ratio is smaller (1.73), so Miami-Dade also needs its older age profile (14.1% aged 85+) to reach 16.6%.</li>
+  <li>The Bronx gets there with a mix of both (30% Black, 47% Hispanic).</li>
+</ul>
+<p>Age on its own goes less far. Palm Beach is the oldest place in the tables but stops at 13.8%. At the state level, the paper explains Maryland's top spot the same way: an older population (12.2% aged 85+) combined with a high Black share (25.4%).<sup class="cite"><a href="#s1">1</a></sup></p>
+
+<!-- ============ PART 3 ============ -->
+<p class="part">Part 3 · How far to trust it</p>
+
+<h2 id="sure">8. How sure are the numbers?</h2>
+<p>Every estimate comes with a 95% CI, and the CI widths vary a lot. Here are the 19 counties from Table 3, sorted by how wide their interval is.</p>
+<figure class="panel">
+  <div class="legend">
+    <span><i class="swatch sq" style="background:var(--series-1);opacity:.35"></i>Paper's 95% CI</span>
+    <span><i class="swatch" style="background:var(--series-1)"></i>Paper's estimate</span>
+    <span><i class="swatch" style="background:var(--series-2)"></i>Range when only the Hispanic OR moves across its CI (1.40 to 2.13)</span>
+  </div>
+  <div id="intervals"></div>
+  <figcaption>The orange line is our model rerun with only the Hispanic odds ratio changed, shifted so it lines up with the paper's estimate. For Miami-Dade, El Paso and Imperial, that one coefficient explains most of the paper's wide interval. Black-majority counties barely move.</figcaption>
+</figure>
+<p>The widest intervals (about 4 points) all belong to Hispanic-majority counties. The narrowest (about 1.3 points) belong to Black-majority counties, because CHAP was 63% Black and only 1.3% Hispanic. <strong>The uncertainty follows the cohort's makeup.</strong></p>
+<div class="callout">
+  <span class="label">What the CIs don't cover</span>
+  <p>These intervals show how precisely the coefficients were estimated in CHAP. They assume the model itself is right for every county. None of the assumptions below is reflected in them.</p>
+</div>
+
+<h2 id="assumptions">9. Assumptions that could bias it</h2>
+
+<h3>a. Everyone is assumed to have 12 years of schooling</h3>
+<p>Education is in the model (OR 0.67 per 3.5 years), but NCHS has no education data. So the paper sets every county to 12 years.<sup class="cite"><a href="#s1">1</a></sup> Move the slider to see how much this one assumption could matter.</p>
+<figure class="panel">
+  <div class="chips" id="eduPlaces" role="group" aria-label="Pick a place"></div>
+  <div class="controls" style="grid-template-columns:1fr"><div class="control"><label for="edu">Average years of schooling, ages 65+ <output id="eduo"></output></label><input id="edu" type="range" min="8" max="16" step="0.5" value="12"></div></div>
+  <div id="eduLine"></div>
+  <figcaption id="eduCap"></figcaption>
+</figure>
+<p>Within the model, a place whose older residents average more than 12 years of school is <em>overestimated</em>, and one with less is <em>underestimated</em>. A two-year difference moves the estimate by about 2 points, which is larger than most of the CIs above.</p>
+
+<h3>b. Asian American and American Indian/Alaska Native people are given White-level risk</h3>
+<p>CHAP had too few Asian American or AIAN participants to estimate their risk, so the paper treats them as White. The paper's own discussion cites a large California study that found otherwise:<sup class="cite"><a href="#s5">5</a></sup></p>
+<figure class="panel">
+  <div id="mayeda"></div>
+  <figcaption>Dementia incidence per 1,000 person-years among 274,283 Kaiser Permanente members, 2000–2013 (Mayeda et al. 2016). AIAN = American Indian / Alaska Native. The vertical rule is the White rate, which the paper assigns to the two highlighted groups. This study measures incidence, not prevalence, but the direction is what matters here.</figcaption>
+</figure>
+<p>The likely effect: counties with many AIAN residents are underestimated, and counties with many Asian American residents are overestimated.</p>
+
+<h3>c. One Chicago neighbourhood stands in for the whole country</h3>
+<p>All the risk coefficients come from one South Side cohort, measured from 1993 to 2012, and are applied to 2020 populations everywhere. The authors suggest using regional cohorts in future: CHAP for the Midwest, and the Einstein Aging Study and Framingham Heart Study for the East.<sup class="cite"><a href="#s1">1</a></sup></p>
+
+<h3>d. Nothing besides demographics</h3>
+<p>Cardiovascular risk factors (diabetes, hypertension) and lifestyle factors (diet, cognitive activity) also affect dementia risk, but there is no county-level data for them. The authors expect demographics to add less risk in states that rank higher on America's Health Rankings. Since the model applies the same effects everywhere, healthier states could be overestimated and less healthy ones underestimated.<sup class="cite"><a href="#s1">1</a></sup></p>
+
+<h3>e. The outcome is itself a model</h3>
+<p>The regression doesn't predict clinical diagnoses directly. It predicts a likelihood score built from four short tests and calibrated on a clinically evaluated subsample.<sup class="cite"><a href="#s3">3</a></sup> So any error in that score carries through to every county.</p>
+
+<!-- ============ PART 4 ============ -->
+<p class="part">Part 4 · Context</p>
+
+<h2 id="fits">10. Where it fits</h2>
+<table>
+  <tr><th>Approach</th><th>Strength</th><th>Weakness</th></tr>
+  <tr><td>Medical records and claims</td><td>Real diagnoses, large numbers</td><td>Misses undiagnosed people; agrees with surveys on only about half of cases, and least for Black and Hispanic people</td></tr>
+  <tr><td>National surveys</td><td>Representative of the whole country</td><td>Too small for county estimates</td></tr>
+  <tr><td><strong>Model-based (this paper)</strong></td><td>Every county; consistent method; captures undiagnosed cases</td><td>Only as good as the model's inputs and assumptions (section 9)</td></tr>
+</table>
+<p>This paper extends the same team's national estimate. That earlier paper put 2020 US prevalence at 11.3%, or 6.07 million people, rising to 13.85 million by 2060.<sup class="cite"><a href="#s2">2</a></sup> The Alzheimer's Association presented the county figures at AAIC 2023 as the first-ever county-level estimates in the US.<sup class="cite"><a href="#s6">6</a></sup> Their intended use is planning: caregiver support, institutional care, and budgets in the places with the most need.<sup class="cite"><a href="#s1">1</a></sup></p>
+
+<p class="takeaway">How to read any number from this paper: <em>"If older people in this county had the same risk as CHAP participants with the same age, sex and race/ethnicity, and 12 years of schooling, this share of them would have AD dementia."</em> That makes it a strong planning baseline, but not a measurement.</p>
+
+<h2 id="glossary">Glossary</h2>
+<dl class="glossary">
+  <dt id="g-prev">Prevalence</dt><dd>The share of people aged 65+ who <em>have</em> AD dementia in 2020. Not incidence, which counts new cases.</dd>
+  <dt id="g-number">Number of people with AD</dt><dd>Prevalence × the 65+ population. This is what the "most people" lists rank.</dd>
+  <dt>CHAP</dt><dd>Chicago Health and Aging Project: a population cohort aged 65+ on Chicago's South Side, 1993–2012, 63% Black.<sup class="cite"><a href="#s7">7</a></sup></dd>
+  <dt id="g-score">Likelihood score</dt><dd>The 0–1 modelled probability that a CHAP participant would be diagnosed with AD dementia at a visit. It is the regression's outcome.</dd>
+  <dt>Quasibinomial GAM</dt><dd>A logistic-type model that accepts a 0–1 outcome, with person-level random effects for repeat visits.</dd>
+  <dt id="g-cell">Cell</dt><dd>One combination of age band × sex × race/ethnicity within a county. County prevalence is the population-weighted average of its cells.</dd>
+  <dt>NCHS bridged-race estimates</dt><dd>2020 county population counts in which the 31 census race categories are mapped onto 4 bridged groups. They supply the "x" in xβ.</dd>
+  <dt>Model-based estimate</dt><dd>A number calculated by applying a model to population data, not counted.</dd>
+</dl>
+
+<p class="ask">Is something unclear, or do you want to go deeper on any section? Ask me in the chat. Good starting points are the likelihood score, the quasibinomial model, and why the CIs miss assumption errors. You can also read the full lessons: <a href="lessons/0001-from-one-chicago-cohort-to-every-county.html">Lesson 1</a>, plus the <a href="reference/paper-at-a-glance.html">paper at a glance</a> sheet.</p>
+
+<h2 id="sources" style="font-size:16px;font-family:var(--sans)">Sources</h2>
+<ol class="sources">
+  <li id="s1">Dhana K, Beck T, Desai P, Wilson RS, Evans DA, Rajan KB. Prevalence of Alzheimer's disease dementia in the 50 US states and 3142 counties. <em>Alzheimer's &amp; Dementia</em> 2023;19:4388–4395. <a href="https://doi.org/10.1002/alz.13081">doi:10.1002/alz.13081</a></li>
+  <li id="s2">Rajan KB et al. Population estimate of people with clinical AD and MCI in the United States (2020–2060). <em>Alzheimer's &amp; Dementia</em> 2021;17:1966–1975. <a href="https://doi.org/10.1002/alz.12362">doi:10.1002/alz.12362</a> (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9013315/">free on PMC</a>)</li>
+  <li id="s3">Rajan KB et al. Temporal changes in the likelihood of dementia and MCI over 18 years in a population sample. <em>Neurology</em> 2020;94:e292–e298. <a href="https://doi.org/10.1212/WNL.0000000000008731">doi:10.1212/WNL.0000000000008731</a></li>
+  <li id="s4">US Census Bureau. <em>The Older Population: 2020</em> (C2020BR-07), Table 1. <a href="https://www.census.gov/library/publications/2023/decennial/c2020br-07.html">census.gov</a></li>
+  <li id="s5">Mayeda ER, Glymour MM, Quesenberry CP, Whitmer RA. Inequalities in dementia incidence between six racial and ethnic groups over 14 years. <em>Alzheimer's &amp; Dementia</em> 2016;12:216–224. <a href="https://pubmed.ncbi.nlm.nih.gov/26874595/">PMID 26874595</a></li>
+  <li id="s6">Alzheimer's Association. AAIC 2023 press release: first-ever US county-level Alzheimer's prevalence estimates. <a href="https://aaic.alz.org/releases_2023/us-county-level-alzheimers-prevelance-estimates.asp">aaic.alz.org</a></li>
+  <li id="s7">Bienias JL et al. Design of the Chicago Health and Aging Project (CHAP). <em>J Alzheimers Dis</em> 2003;5:349–355. <a href="https://pubmed.ncbi.nlm.nih.gov/14646025/">PMID 14646025</a></li>
+</ol>
+
+</main>
+
+<script src="assets/chap-model.js"></script>
+<script src="assets/viz.js"></script>
+<script>
+(function () {
+  var C = window.CHAP, V = window.Viz;
+  var byName = function (n) { return C.PLACES.filter(function (p) { return p.name === n; })[0]; };
+
+  // 3. Forest plot
+  V.forestPlot(document.getElementById("forest"), C.TABLE1, { label: "Odds ratios for AD dementia from Table 1" });
+  document.getElementById("baseRisk").textContent = V.pct(C.invLogit(C.COEF.intercept));
+
+  // 4. Calculator
+  var ids = ["p85", "women", "black", "hispanic"], inputs = {}, outs = {};
+  ids.forEach(function (id) { inputs[id] = document.getElementById(id); outs[id] = document.getElementById(id + "o"); });
+  var presets = ["Maricopa, AZ", "Ohio", "California", "Maryland", "Palm Beach, FL", "Baltimore city, MD", "Miami-Dade, FL", "El Paso, TX"].map(byName);
+  var active = null;
+  function current() { return { p85: inputs.p85.value / 100, women: inputs.women.value / 100, black: inputs.black.value / 100, hispanic: inputs.hispanic.value / 100 }; }
+  var redrawShares = V.shareBars(document.getElementById("shares"), function () { return C.prevalence(current()); });
+  function update(fromSlider) {
+    var b = +inputs.black.value, h = +inputs.hispanic.value;
+    if (b + h > 100) { if (fromSlider === "black") inputs.hispanic.value = 100 - b; else inputs.black.value = 100 - h; }
+    ids.forEach(function (id) { outs[id].textContent = (+inputs[id].value).toFixed(1) + "%"; });
+    var res = C.prevalence(current());
+    document.getElementById("prev").textContent = V.pct(res.prev);
+    var per = "About " + Math.round(res.prev * 1000) + " in every 1,000 people aged 65+";
+    document.getElementById("compare").innerHTML = active
+      ? (fromSlider ? "Edited from " + active.name + " (paper: " + active.paper.toFixed(1) + "%)<br>" : "Paper's estimate for <strong>" + active.name + "</strong>: " + active.paper.toFixed(1) + "% (95% CI " + active.lo + "–" + active.hi + ")<br>") + per
+      : per;
+    redrawShares();
+  }
+  var chipBox = document.getElementById("presets");
+  presets.forEach(function (p) {
+    var b = document.createElement("button");
+    b.className = "chip"; b.type = "button"; b.textContent = p.name; b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", function () {
+      active = p;
+      inputs.p85.value = p.p85 * 100; inputs.women.value = p.women * 100; inputs.black.value = p.black * 100; inputs.hispanic.value = p.hispanic * 100;
+      chipBox.querySelectorAll(".chip").forEach(function (c) { c.setAttribute("aria-pressed", c === b ? "true" : "false"); });
+      update();
+    });
+    chipBox.appendChild(b);
+  });
+  ids.forEach(function (id) { inputs[id].addEventListener("input", function () { update(id); }); });
+  var leg = document.getElementById("ageLegend");
+  C.AGE_BANDS.forEach(function (band, i) {
+    var s = document.createElement("span");
+    s.innerHTML = '<i class="swatch sq" style="background:var(--age-' + (i + 1) + ')"></i>' + band;
+    leg.appendChild(s);
+  });
+  chipBox.firstChild.click();
+
+  // 5. Rebuild vs paper
+  var model = function (p) { return C.prevalence(p).prev; };
+  V.dumbbell(document.getElementById("dumbbell"), C.PLACES, model);
+  var rows = '<tr><th>Place</th><th class="num">Paper</th><th class="num">95% CI</th><th class="num">Rebuild</th><th class="num">Gap</th></tr>';
+  C.PLACES.forEach(function (p) {
+    var m = model(p) * 100, g = m - p.paper;
+    rows += "<tr><td>" + p.name + '</td><td class="num">' + p.paper.toFixed(1) + '%</td><td class="num">' + p.lo + "–" + p.hi + '</td><td class="num">' + m.toFixed(1) + '%</td><td class="num">' + (g >= 0 ? "+" : "") + g.toFixed(1) + "</td></tr>";
+  });
+  document.getElementById("dumbTable").innerHTML = rows;
+
+  // 6. Rate vs count scatter
+  var groups = [
+    { key: "rate", label: "Top 10 by prevalence only", color: "var(--series-1)" },
+    { key: "count", label: "Top 10 by number only", color: "var(--series-2)" },
+    { key: "both", label: "On both top-10 lists", color: "var(--series-3)" }
+  ];
+  var groupOf = function (p) { return p.lists.length === 2 ? "both" : p.lists[0]; };
+  var cfg = {
+    state: { xMin: 300, xMax: 8000, xTicks: [500, 1000, 2000, 5000], yMin: 11, yMax: 13.5, yStep: 0.5, isoCounts: [100, 250, 500], labelled: ["Maryland", "Mississippi", "Louisiana", "California", "Florida", "Texas", "New York", "Michigan", "Connecticut", "Ohio"] },
+    county: { xMin: 10, xMax: 2000, xTicks: [10, 20, 50, 100, 200, 500, 1000], yMin: 11, yMax: 17.5, yStep: 1, isoCounts: [5, 25, 100], labelled: ["Los Angeles, CA", "Cook, IL", "Maricopa, AZ", "Miami-Dade, FL", "Baltimore city, MD", "Dougherty, GA", "Bronx, NY", "Palm Beach, FL", "Hinds, MS"] }
+  };
+  var scatterBox = document.getElementById("scatter"), toggle = document.getElementById("scatterToggle");
+  function drawScatter(kind) {
+    scatterBox.innerHTML = "";
+    var c = cfg[kind];
+    var fresh = document.createElement("div"); scatterBox.appendChild(fresh);
+    V.scatter(fresh, C.PLACES.filter(function (p) { return p.kind === kind; }), Object.assign({ groups: groups, groupOf: groupOf, label: "Prevalence versus 65+ population", xLabel: "People aged 65+ (log scale)" }, c));
+    var t = '<tr><th>' + (kind === "state" ? "State" : "County") + '</th><th class="num">65+ pop</th><th class="num">Prevalence</th><th class="num">People with AD</th><th>List</th></tr>';
+    C.PLACES.filter(function (p) { return p.kind === kind; }).sort(function (a, b) { return b.cases - a.cases; }).forEach(function (p) {
+      t += "<tr><td>" + p.name + '</td><td class="num">' + Math.round(p.pop65).toLocaleString() + 'K</td><td class="num">' + p.paper.toFixed(1) + '%</td><td class="num">' + p.cases.toLocaleString() + "K</td><td>" + groups.filter(function (g) { return g.key === groupOf(p); })[0].label + "</td></tr>";
+    });
+    document.getElementById("rcTable").innerHTML = t;
+  }
+  toggle.querySelectorAll(".chip").forEach(function (b) {
+    b.addEventListener("click", function () {
+      toggle.querySelectorAll(".chip").forEach(function (c) { c.setAttribute("aria-pressed", c === b ? "true" : "false"); });
+      drawScatter(b.dataset.kind);
+    });
+  });
+  drawScatter("state");
+
+  // 7. Two routes: race/ethnicity mix of top-prevalence counties
+  var topRate = C.PLACES.filter(function (p) { return p.kind === "county" && p.lists.indexOf("rate") >= 0; });
+  V.stackRows(document.getElementById("routesChart"), topRate.map(function (p) {
+    return { name: p.name, values: { black: p.black, hispanic: p.hispanic, other: 1 - p.black - p.hispanic }, note: p.paper.toFixed(1) + "%" };
+  }), [
+    { key: "black", label: "Black", color: "var(--series-1)", ink: "var(--on-series-1)" },
+    { key: "hispanic", label: "Hispanic", color: "var(--series-2)", ink: "var(--on-series-2)" },
+    { key: "other", label: "White and all others", color: "var(--neutral)", ink: "var(--on-neutral)" }
+  ], { label: "Race and ethnicity mix of the top 10 prevalence counties", noteLabel: "Prevalence" });
+
+  // 8. CI widths vs Hispanic-OR sensitivity
+  var counties = C.PLACES.filter(function (p) { return p.kind === "county"; })
+    .sort(function (a, b) { return (b.hi - b.lo) - (a.hi - a.lo); });
+  V.intervalRows(document.getElementById("intervals"), counties.map(function (p) {
+    // shift the sensitivity range so it is centred where the paper's estimate is, not where our rebuild is
+    var base = model(p) * 100, shift = p.paper - base;
+    var lo = C.prevalence(p, { hispanicOR: 1.40 }).prev * 100, hi = C.prevalence(p, { hispanicOR: 2.13 }).prev * 100;
+    return { name: p.name, band: [p.lo, p.hi], line: [lo + shift, hi + shift], dot: p.paper,
+      tip: "<strong>" + p.name + "</strong><br>Paper: " + p.paper + "% (CI " + p.lo + "–" + p.hi + ", width " + (p.hi - p.lo).toFixed(1) + ")<br>Hispanic OR 1.40 → 2.13: " + lo.toFixed(1) + "–" + hi.toFixed(1) + "%<br>Hispanic share: " + Math.round(p.hispanic * 100) + "%" };
+  }), { min: 10, max: 19, step: 1, label: "Paper confidence intervals against the Hispanic odds ratio sensitivity range" });
+
+  // 9a. Education slider
+  var eduPlaces = ["Maryland", "Mississippi", "Bronx, NY", "Miami-Dade, FL", "Maricopa, AZ"].map(byName);
+  var eduPlace = eduPlaces[0], edu = document.getElementById("edu"), eduBox = document.getElementById("eduPlaces");
+  var redrawEdu = V.lineChart(document.getElementById("eduLine"), {
+    label: "Modelled prevalence by assumed years of schooling",
+    xMin: 8, xMax: 16, yMin: 6, yMax: 20, yStep: 2, refX: 12, refLabel: "paper assumes 12", xLabel: "Average years of schooling",
+    points: function () { var a = []; for (var y = 8; y <= 16; y += 0.25) a.push([y, C.prevalence(eduPlace, { eduYears: y }).prev * 100]); return a; },
+    current: function () { return [+edu.value, C.prevalence(eduPlace, { eduYears: +edu.value }).prev * 100]; }
+  });
+  function updateEdu() {
+    document.getElementById("eduo").textContent = (+edu.value).toFixed(1) + " years";
+    var at12 = C.prevalence(eduPlace, { eduYears: 12 }).prev * 100, now = C.prevalence(eduPlace, { eduYears: +edu.value }).prev * 100;
+    document.getElementById("eduCap").textContent = eduPlace.name + ": " + at12.toFixed(1) + "% at the assumed 12 years, " + now.toFixed(1) + "% at " + (+edu.value).toFixed(1) + " years (" + (now - at12 >= 0 ? "+" : "") + (now - at12).toFixed(1) + " points). This uses Table 1's education coefficient, with every other input unchanged.";
+    redrawEdu();
+  }
+  eduPlaces.forEach(function (p, i) {
+    var b = document.createElement("button");
+    b.className = "chip"; b.type = "button"; b.textContent = p.name; b.setAttribute("aria-pressed", i === 0 ? "true" : "false");
+    b.addEventListener("click", function () {
+      eduPlace = p;
+      eduBox.querySelectorAll(".chip").forEach(function (c) { c.setAttribute("aria-pressed", c === b ? "true" : "false"); });
+      updateEdu();
+    });
+    eduBox.appendChild(b);
+  });
+  edu.addEventListener("input", updateEdu);
+  updateEdu();
+
+  // 9b. Mayeda 2016 incidence
+  var assumed = ["AIAN", "Asian American"];
+  var may = [["African American", 26.6], ["AIAN", 22.2], ["Latino", 19.6], ["Pacific Islander", 19.6], ["White", 19.3], ["Asian American", 15.2]];
+  V.barRows(document.getElementById("mayeda"), may.map(function (m) {
+    var isAssumed = assumed.indexOf(m[0]) >= 0;
+    return { name: m[0], value: m[1], color: isAssumed ? "var(--series-2)" : "var(--neutral)",
+      tip: "<strong>" + m[0] + "</strong><br>" + m[1] + " per 1,000 person-years" + (isAssumed ? "<br>The paper gives this group White-level risk" : "") };
+  }), { max: 30, ref: 19.3, refLabel: "White rate", format: function (v) { return v.toFixed(1); }, label: "Dementia incidence by race and ethnicity, Mayeda 2016" });
+})();
+</script>
+</body>
+</html>

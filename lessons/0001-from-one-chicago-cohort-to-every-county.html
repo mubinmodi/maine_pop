@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 1: One Cohort, Every County</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Lesson 1 · Dhana et al. 2023</p>
+<h1>From one Chicago cohort to every US county</h1>
+<p class="dek">The whole paper is one model, applied 3,142 times. By the end of this lesson you will have rebuilt its headline numbers yourself.</p>
+<div class="meta"><span>About 10 minutes</span><span>Uses: <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/paper-at-a-glance.html">Paper at a glance</a></span></div>
+
+<h2>The problem the paper solves</h2>
+<p>Health departments budget for Alzheimer's care state by state and county by county. The paper cites costs of about $321 billion in 2022.<sup class="cite"><a href="#s1">1</a></sup> But the US has no surveillance system that counts people with Alzheimer's dementia in each place. Medical records and Medicare claims miss people. Claims and surveys agree on only about half of cases, and they disagree most for Black and Hispanic people. Stigma also keeps some people from seeking a diagnosis.<sup class="cite"><a href="#s1">1</a></sup></p>
+<p>So the authors don't count cases. They <strong>model</strong> them.</p>
+
+<h2>The method in four steps</h2>
+<figure>
+<ol class="pipeline">
+  <li>
+    <p class="what">Measure risk in one place</p>
+    <p class="how">CHAP followed <span class="num">10,342</span> adults aged 65 and over on Chicago's South Side, with <span class="num">36,408</span> cognitive assessments from 1993 to 2012. Each assessment gets a 0–1 <a href="../reference/glossary.html#likelihood-score">likelihood score</a> of AD dementia.</p>
+  </li>
+  <li>
+    <p class="what">Learn what predicts it</p>
+    <p class="how">A quasibinomial GAM regresses the score on age band, sex, race/ethnicity and education. The output is a set of coefficients β (Table 1).</p>
+  </li>
+  <li>
+    <p class="what">Apply it to every county</p>
+    <p class="how">NCHS 2020 population estimates split each county's 65+ population into cells (age band × sex × race/ethnicity). Each cell's prevalence is <span class="mono">invlogit(xβ)</span>.</p>
+  </li>
+  <li>
+    <p class="what">Add it up</p>
+    <p class="how">Prevalence × population gives the number of people with AD in each county. Adding up the counties gives each state.</p>
+  </li>
+</ol>
+<figcaption>The pipeline from Methods §2.5 of the paper. The likelihood score itself was built earlier from 2,794 CHAP participants who had full clinical evaluations.<sup class="cite"><a href="#s3">3</a></sup></figcaption>
+</figure>
+
+<p>Step 3 is the key one. The model never sees anything about a county except <em>who lives there</em>. It doesn't know about air quality, diabetes rates, hospitals or income. It only knows the county's mix of age, sex and race/ethnicity.</p>
+
+<h2>What the model learned</h2>
+<p>Here is Table 1 as a picture. Age dominates everything else: people aged 85 and over have almost fifteen times the odds of people aged 65 to 69.</p>
+<figure class="panel">
+  <div id="forest"></div>
+  <figcaption>Odds ratios from Table 1, with 95% CIs (most are narrower than the dot). The vertical rule is OR = 1. Hover or tab through the rows for exact values. The intercept is −3.455, so a White man aged 65–69 with average schooling has a modelled probability of about <span id="baseRisk"></span>.</figcaption>
+</figure>
+
+<h2>Build a population</h2>
+<p>This is the model from Table 1 running in your browser. Describe a county's 65+ population with the sliders, or pick a real place from Tables 2 and 3.</p>
+
+<figure class="panel" id="calc">
+  <div class="chips" id="presets" role="group" aria-label="Load a real place"></div>
+  <div class="controls">
+    <div class="control"><label for="p85">Aged 85+ <output id="p85o"></output></label><input id="p85" type="range" min="5" max="20" step="0.1"></div>
+    <div class="control"><label for="women">Women <output id="womeno"></output></label><input id="women" type="range" min="50" max="62" step="0.1"></div>
+    <div class="control"><label for="black">Black <output id="blacko"></output></label><input id="black" type="range" min="0" max="70" step="0.1"></div>
+    <div class="control"><label for="hispanic">Hispanic <output id="hispanico"></output></label><input id="hispanic" type="range" min="0" max="80" step="0.1"></div>
+  </div>
+  <div class="readout">
+    <div><div class="hero" id="prev"></div><div class="sub">modelled prevalence of AD dementia, ages 65+</div></div>
+    <div class="sub" id="compare"></div>
+  </div>
+  <h3>Where the cases come from</h3>
+  <div class="legend" id="ageLegend"></div>
+  <div id="shares"></div>
+  <figcaption>Under the hood, the 65–84 age bands follow the US 2020 age structure<sup class="cite"><a href="#s4">4</a></sup> and the 85+ share comes from the slider. The traits are treated as independent and education is held at the CHAP average. Hover a segment for the risk in that age band.</figcaption>
+</figure>
+
+<div class="callout">
+  <span class="label">Things to try</span>
+  <p>1. Load <strong>Maricopa, AZ</strong> (11.1%). Raise only the 85+ share. How far do you have to push it to reach Maryland's 12.9%?</p>
+  <p>2. Reload Maricopa. Leave age alone and raise the Black share instead. Which lever moves prevalence faster per point?</p>
+  <p>3. Watch the lower bar as you go. People aged 85+ are about 1 in 8 of the 65+ population, but about 1 in 3 of the people with AD.</p>
+</div>
+
+<h2>You just rebuilt the paper</h2>
+<p>Here is the same calculation run for every place whose demographics the paper prints, next to the paper's own estimate.</p>
+<figure class="panel">
+  <div class="legend"><span><i class="swatch" style="background:var(--series-1)"></i>Paper (Tables 2–3), with 95% CI</span><span><i class="swatch" style="background:var(--series-2)"></i>Our rebuild from Table 1</span></div>
+  <div id="dumbbell"></div>
+  <figcaption>Hover a row for exact values. Every rebuild lands within about 0.7 points of the paper. The paper did better than our shortcut in two ways: it used the real joint counts (for example, women aged 85+ specifically, rather than "share 85+" × "share women"), and it computed every county separately before adding them into states.</figcaption>
+  <details><summary>Show as a table</summary><table id="dumbTable"></table></details>
+</figure>
+
+<p class="takeaway">So the prevalence map is a map of <strong>demographics</strong>, seen through a risk model fitted in Chicago. A place ranks high because many of its older residents are very old, are Black, or are Hispanic. Nothing else enters the calculation.</p>
+
+<p>That is both the paper's strength and its main weakness. Lesson 3 covers the weakness. Next, in lesson 2, you'll use what you just learned to read the state and county maps, and see why Maryland tops one list while California tops the other.</p>
+
+<div class="callout">
+  <span class="label">Primary source to read next</span>
+  <p>The paper's <a href="https://doi.org/10.1002/alz.13081">Methods §2.5 and Results §3 (pp. 4389–4390)</a>, about 10 minutes. You will recognise every step above. To see how the same method works at the national level, read <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9013315/">Rajan et al. 2021</a> (free on PMC).</p>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper on a step, like what the "likelihood score" really measures, or why a quasibinomial model is used? Ask me in the chat. I'm your teacher for this course.</p>
+
+<h2 style="font-size:16px;font-family:var(--sans)">Sources</h2>
+<ol class="sources">
+  <li id="s1">Dhana K, Beck T, Desai P, Wilson RS, Evans DA, Rajan KB. Prevalence of Alzheimer's disease dementia in the 50 US states and 3142 counties. <em>Alzheimer's &amp; Dementia</em> 2023;19:4388–4395. <a href="https://doi.org/10.1002/alz.13081">doi:10.1002/alz.13081</a></li>
+  <li id="s2">Rajan KB et al. Population estimate of people with clinical AD and MCI in the United States (2020–2060). <em>Alzheimer's &amp; Dementia</em> 2021;17:1966–1975. <a href="https://doi.org/10.1002/alz.12362">doi:10.1002/alz.12362</a></li>
+  <li id="s3">Rajan KB et al. Temporal changes in the likelihood of dementia and MCI over 18 years in a population sample. <em>Neurology</em> 2020;94:e292–e298. <a href="https://doi.org/10.1212/WNL.0000000000008731">doi:10.1212/WNL.0000000000008731</a></li>
+  <li id="s4">US Census Bureau. <em>The Older Population: 2020</em> (C2020BR-07), Table 1. <a href="https://www.census.gov/library/publications/2023/decennial/c2020br-07.html">census.gov</a></li>
+</ol>
+
+<nav class="course" aria-label="Course">
+  <strong>Course</strong>
+  <ol>
+    <li><strong>From one Chicago cohort to every county</strong> (you are here)</li>
+    <li class="soon">Reading the maps: prevalence vs number of people (next)</li>
+    <li class="soon">What could make the numbers wrong</li>
+    <li class="soon">Where these estimates fit, and how they're used</li>
+  </ol>
+  Reference: <a href="../reference/paper-at-a-glance.html">Paper at a glance</a> · <a href="../reference/glossary.html">Glossary</a>
+</nav>
+
+</main>
+
+<script src="../assets/chap-model.js"></script>
+<script src="../assets/viz.js"></script>
+<script>
+(function () {
+  var C = window.CHAP, V = window.Viz;
+
+  // Forest plot of Table 1
+  V.forestPlot(document.getElementById("forest"), C.TABLE1, { label: "Odds ratios for AD dementia from Table 1" });
+  document.getElementById("baseRisk").textContent = V.pct(C.invLogit(C.COEF.intercept));
+
+  // Calculator
+  var ids = ["p85", "women", "black", "hispanic"];
+  var inputs = {}, outs = {};
+  ids.forEach(function (id) { inputs[id] = document.getElementById(id); outs[id] = document.getElementById(id + "o"); });
+  var presetNames = ["Maricopa, AZ", "Ohio", "California", "Maryland", "Palm Beach, FL", "Baltimore city, MD", "Miami-Dade, FL"];
+  var presets = C.PLACES.filter(function (p) { return presetNames.indexOf(p.name) >= 0; })
+    .sort(function (a, b) { return presetNames.indexOf(a.name) - presetNames.indexOf(b.name); });
+  var active = null;
+
+  function current() {
+    return { p85: inputs.p85.value / 100, women: inputs.women.value / 100, black: inputs.black.value / 100, hispanic: inputs.hispanic.value / 100 };
+  }
+  var redrawShares = V.shareBars(document.getElementById("shares"), function () { return C.prevalence(current()); });
+
+  function update(fromSlider) {
+    // keep Black + Hispanic <= 100%
+    var b = +inputs.black.value, h = +inputs.hispanic.value;
+    if (b + h > 100) { if (fromSlider === "black") inputs.hispanic.value = 100 - b; else inputs.black.value = 100 - h; }
+    ids.forEach(function (id) { outs[id].textContent = (+inputs[id].value).toFixed(1) + "%"; });
+    var res = C.prevalence(current());
+    document.getElementById("prev").textContent = V.pct(res.prev);
+    var cmp = document.getElementById("compare");
+    if (active && !fromSlider) {
+      cmp.innerHTML = "Paper's estimate for <strong>" + active.name + "</strong>: " + active.paper.toFixed(1) + "% (95% CI " + active.lo + "–" + active.hi + ")<br>About " + Math.round(res.prev * 1000) + " in every 1,000 people aged 65+";
+    } else {
+      cmp.innerHTML = (active ? "Edited from " + active.name + " (paper: " + active.paper.toFixed(1) + "%)<br>" : "") + "About " + Math.round(res.prev * 1000) + " in every 1,000 people aged 65+";
+    }
+    redrawShares();
+  }
+
+  var chipBox = document.getElementById("presets");
+  presets.forEach(function (p) {
+    var b = document.createElement("button");
+    b.className = "chip"; b.type = "button"; b.textContent = p.name; b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", function () {
+      active = p;
+      inputs.p85.value = p.p85 * 100; inputs.women.value = p.women * 100; inputs.black.value = p.black * 100; inputs.hispanic.value = p.hispanic * 100;
+      chipBox.querySelectorAll(".chip").forEach(function (c) { c.setAttribute("aria-pressed", c === b ? "true" : "false"); });
+      update();
+    });
+    chipBox.appendChild(b);
+  });
+  ids.forEach(function (id) { inputs[id].addEventListener("input", function () { update(id); }); });
+
+  // age legend
+  var leg = document.getElementById("ageLegend");
+  C.AGE_BANDS.forEach(function (band, i) {
+    var s = document.createElement("span");
+    s.innerHTML = '<i class="swatch sq" style="background:var(--age-' + (i + 1) + ')"></i>' + band;
+    leg.appendChild(s);
+  });
+
+  chipBox.firstChild.click();
+
+  // Dumbbell: rebuild every place
+  var model = function (p) { return C.prevalence(p).prev; };
+  V.dumbbell(document.getElementById("dumbbell"), C.PLACES, model);
+  var rows = '<tr><th>Place</th><th class="num">Paper</th><th class="num">95% CI</th><th class="num">Rebuild</th><th class="num">Gap</th></tr>';
+  C.PLACES.forEach(function (p) {
+    var m = model(p) * 100;
+    rows += "<tr><td>" + p.name + '</td><td class="num">' + p.paper.toFixed(1) + '%</td><td class="num">' + p.lo + "–" + p.hi + '</td><td class="num">' + m.toFixed(1) + '%</td><td class="num">' + (m - p.paper >= 0 ? "+" : "") + (m - p.paper).toFixed(1) + "</td></tr>";
+  });
+  document.getElementById("dumbTable").innerHTML = rows;
+})();
+</script>
+</body>
+</html>
