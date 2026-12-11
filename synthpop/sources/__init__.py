@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 
 from ..catalog import Catalog
@@ -80,7 +81,17 @@ class Sources:
         return gpd.read_file(f"zip://{path}").to_crs(4326)
 
     def _load_place(self) -> gpd.GeoDataFrame:
+        """The study area's boundary: the place, or for a county study area the union of
+        the county's tracts. One row: area_id, name, geometry."""
         a = self.area
+        if a.kind == "county":
+            url = f"{CENSUS}/geo/tiger/TIGER{a.tiger_year}/TRACT/tl_{a.tiger_year}_{a.state_fips}_tract.zip"
+            t = self._tiger("tiger_tract", url)
+            t = t[t["COUNTYFP"] == a.county_fips]
+            if t.empty:
+                raise ValueError(f"no tracts for county {a.county_geoid}")
+            return gpd.GeoDataFrame({"area_id": [a.county_geoid], "name": [a.top_name]},
+                                    geometry=[t.geometry.union_all()], crs=t.crs)
         url = f"{CENSUS}/geo/tiger/TIGER{a.tiger_year}/PLACE/tl_{a.tiger_year}_{a.state_fips}_place.zip"
         gdf = self._tiger("tiger_place", url)
         gdf = gdf[gdf["PLACEFP"] == a.place_fips]
@@ -95,20 +106,37 @@ class Sources:
         share = proj.geometry.intersection(place).area / proj.geometry.area
         return gdf[share >= min_share]
 
+    def _tract_pumas(self) -> pd.Series:
+        """The 2020 PUMA of every tract in the state (tract GEOID -> PUMA code)."""
+        url = f"{CENSUS}/geo/docs/maps-data/data/rel2020/2020_Census_Tract_to_2020_PUMA.txt"
+        path = self.fetcher.download("tract_puma", url, self.raw / Path(url).name)
+        rel = pd.read_csv(path, dtype=str, encoding="utf-8-sig")
+        rel = rel[rel["STATEFP"] == self.area.state_fips]
+        return pd.Series(rel["PUMA5CE"].to_numpy(), index=rel["STATEFP"] + rel["COUNTYFP"] + rel["TRACTCE"])
+
     def _load_tracts(self) -> gpd.GeoDataFrame:
         a = self.area
         url = f"{CENSUS}/geo/tiger/TIGER{a.tiger_year}/TRACT/tl_{a.tiger_year}_{a.state_fips}_tract.zip"
         gdf = self._tiger("tiger_tract", url)
-        gdf = self._within_place(gdf[gdf["COUNTYFP"] == a.county_fips])
-        return gdf[["GEOID", "NAMELSAD", "geometry"]].rename(columns={"GEOID": "area_id", "NAMELSAD": "name"})
+        gdf = gdf[gdf["COUNTYFP"] == a.county_fips]
+        if a.kind == "place":
+            gdf = self._within_place(gdf)
+        out = gdf[["GEOID", "NAMELSAD", "geometry"]].rename(columns={"GEOID": "area_id", "NAMELSAD": "name"})
+        out["puma"] = out["area_id"].map(self._tract_pumas())
+        if out["puma"].isna().any():
+            raise ValueError(f"tracts without a PUMA: {out.loc[out['puma'].isna(), 'area_id'].tolist()[:5]}")
+        return out
 
     def _load_block_groups(self) -> gpd.GeoDataFrame:
         a = self.area
         url = f"{CENSUS}/geo/tiger/TIGER{a.tiger_year}/BG/tl_{a.tiger_year}_{a.state_fips}_bg.zip"
         gdf = self._tiger("tiger_bg", url)
-        gdf = self._within_place(gdf[gdf["COUNTYFP"] == a.county_fips])
+        gdf = gdf[gdf["COUNTYFP"] == a.county_fips]
+        if a.kind == "place":
+            gdf = self._within_place(gdf)
         out = gdf[["GEOID", "NAMELSAD", "geometry"]].rename(columns={"GEOID": "area_id", "NAMELSAD": "name"})
         out["tract"] = out["area_id"].str[:11]
+        out["puma"] = out["tract"].map(self._tract_pumas())
         return out
 
     def _load_blocks(self) -> gpd.GeoDataFrame:
@@ -153,23 +181,49 @@ class Sources:
 
     def _load_parcels(self) -> gpd.GeoDataFrame:
         gdf = self._arcgis("parcels", PARCELS_URL, {
-            "where": "1=1", "outFields": "Parcel_ID", "geometry": self._place_query_geometry(),
+            "where": "1=1", "outFields": "Parcel_ID,OBJECTID", "geometry": self._place_query_geometry(),
             "geometryType": "esriGeometryPolygon", "inSR": "4326", "spatialRel": "esriSpatialRelIntersects",
         })
         place = self.load("place").geometry.iloc[0]
         gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
-        gdf = gdf[gdf.geometry.representative_point().within(place)]
-        gdf = gdf.rename(columns={"Parcel_ID": "parcel_id"})[["parcel_id", "geometry"]]
-        gdf["parcel_id"] = gdf["parcel_id"].astype(str)
+        gdf = gdf[gdf.geometry.representative_point().within(place)].reset_index(drop=True)
+        gdf = gdf[~non_lots(gdf)].reset_index(drop=True)
+        ids = gdf["Parcel_ID"].fillna("").astype(str).str.strip()
+        if self.area.kind == "county":
+            # Parcel IDs are town map/lot codes, so they repeat across a county's towns: key
+            # them by the town they lie in, and give a placeholder ID ("", "0", "000-000")
+            # its own key per polygon instead of merging every placeholder in the town.
+            oid = gdf["OBJECTID"].astype("Int64").astype(str) if "OBJECTID" in gdf else pd.Series(gdf.index.astype(str))
+            ids = ids.where(~ids.str.fullmatch(r"[0\s-]*"), "#" + oid)
+            ids = self._town_of(gdf.geometry.representative_point()) + ":" + ids
+        gdf = gpd.GeoDataFrame({"parcel_id": ids.to_numpy()}, geometry=gdf.geometry.to_numpy(), crs=gdf.crs)
         # The same ID can appear as several polygons (split lots): merge them.
         return gdf.dissolve(by="parcel_id", as_index=False)
 
+    def _towns(self) -> gpd.GeoDataFrame:
+        """The county's towns (TIGER county subdivisions): NAME and geometry."""
+        a = self.area
+        url = f"{CENSUS}/geo/tiger/TIGER{a.tiger_year}/COUSUB/tl_{a.tiger_year}_{a.state_fips}_cousub.zip"
+        t = self._tiger("tiger_cousub", url)
+        return t[t["COUNTYFP"] == a.county_fips][["NAME", "geometry"]]
+
+    def _town_of(self, points: gpd.GeoSeries) -> pd.Series:
+        """The town each point lies in (the nearest town for points just offshore)."""
+        towns = self._towns().to_crs(26919)
+        pts = gpd.GeoDataFrame(geometry=points.to_crs(26919).to_numpy(), crs=26919)
+        hit = gpd.sjoin_nearest(pts, towns, how="left")
+        return hit[~hit.index.duplicated()]["NAME"].reindex(pts.index).fillna("").reset_index(drop=True)
+
     def _load_e911(self) -> gpd.GeoDataFrame:
-        gdf = self._arcgis("e911", E911_URL, {
-            "where": f"TOWN='{self.area.e911_town}'", "outFields": ",".join(E911_FIELDS),
-        })
+        a = self.area
+        where = f"COUNTY='{a.e911_county}'" if a.kind == "county" else f"TOWN='{a.e911_town}'"
+        gdf = self._arcgis("e911", E911_URL, {"where": where, "outFields": ",".join(E911_FIELDS)})
         gdf = gdf[[c for c in E911_FIELDS if c in gdf.columns] + ["geometry"]]
         gdf.columns = [c.lower() for c in gdf.columns[:-1]] + ["geometry"]
+        if a.kind == "county" and "map_bk_lot" in gdf:
+            # Parcels are keyed "Town:ID" in a county (see _load_parcels), so the key here is too.
+            lot = gdf["map_bk_lot"].fillna("").astype(str).str.strip()
+            gdf["map_bk_lot"] = (gdf["town"].fillna("") + ":" + lot).where(lot != "", None)
         return gdf.set_geometry("geometry")
 
     # ------------------------------------------------------------------ PUMS
@@ -187,10 +241,16 @@ class Sources:
             reps = [c for c in header if c.startswith(prefix) and c[len(prefix):].isdigit()]
             cols = [c for c in base if c in header] + reps
             df = pd.read_csv(z.open(member), usecols=cols, dtype={"SERIALNO": str, "PUMA": str})
-        df = df[df["PUMA"] == a.puma].reset_index(drop=True)
-        if df.empty:
-            raise ValueError(f"no PUMS {kind} records for PUMA {a.puma}")
+        pumas = self.pumas()
+        df = df[df["PUMA"].isin(pumas)].reset_index(drop=True)
+        missing = set(pumas) - set(df["PUMA"])
+        if missing:
+            raise ValueError(f"no PUMS {kind} records for PUMA {sorted(missing)}")
         return df
+
+    def pumas(self) -> list[str]:
+        """The PUMAs of the study area's tracts: every seed the fit needs."""
+        return sorted(set(self.load("tracts")["puma"]))
 
     def _load_pums_households(self) -> pd.DataFrame:
         return self._pums("households")
@@ -207,7 +267,7 @@ class Sources:
         prefixes = {
             f"1500000US{a.county_geoid}": "block_group",
             f"1400000US{a.county_geoid}": "tract",
-            f"1600000US{a.place_geoid}": "city",
+            **({f"1600000US{a.place_geoid}": "city"} if a.kind == "place" else {}),
             f"0500000US{a.county_geoid}": "county",
             f"0400000US{a.state_fips}": "state",
         }
@@ -246,6 +306,8 @@ class Sources:
         CrdPrv (crude) or AgeAdjPrv (age-adjusted, city and county only)."""
         a = self.area
         datasets = PLACES_DATASETS.get(a.places_year) or _raise(f"add the PLACES {a.places_year} dataset ids")
+        if a.kind == "county":
+            datasets = {k: v for k, v in datasets.items() if k != "city"}
         where = {"tract": f"countyfips='{a.county_geoid}'", "city": f"locationid='{a.place_geoid}'",
                  "county": f"locationid='{a.county_geoid}'"}
         measures = ",".join(f"'{m}'" for m in PLACES_MEASURES)
@@ -264,13 +326,30 @@ class Sources:
             "totalpop18plus": "adults"})
         tracts = set(self.load("tracts")["area_id"])
         out = out[(out["level"] != "tract") | out["area_id"].isin(tracts)].reset_index(drop=True)
-        missing = tracts - set(out.loc[out["level"] == "tract", "area_id"])
+        # Water-only tracts (tract codes 99xxxx) have no residents, so PLACES has no rate for them.
+        missing = {t for t in tracts - set(out.loc[out["level"] == "tract", "area_id"]) if not t[5:].startswith("99")}
         if missing:
             raise ValueError(f"PLACES is missing {len(missing)} study-area tracts: {sorted(missing)[:5]}")
         for c in ("estimate", "low", "high", "adults"):
             out[c] = pd.to_numeric(out[c], errors="coerce")
         out["adults"] = out["adults"].astype("Int64")
         return out[["level", "area_id", "measure", "label", "value_type", "estimate", "low", "high", "adults", "year"]]
+
+
+# Parcel IDs that name land that is not a lot (rights-of-way, roads, open space, water).
+NON_LOT_IDS = r"(?i)(ROW|R/W|R\.O\.W\.?|RIGHT OF WAY|ROADS?|ROADWAY|STREETS?|ST|RR|RAILROAD|OPEN|WATER|LEDGES?|ISLANDS?)"
+PLACEHOLDER_IDS = r"[0\s-]*"
+
+
+def non_lots(parcels: gpd.GeoDataFrame, thinness: float = 0.05, min_ha: float = 0.5) -> pd.Series:
+    """Polygons in the state parcel layer that are not lots: IDs naming a right-of-way, road,
+    open space or water, and road networks, which have no lot ID and are long and thin
+    (Polsby-Popper 4πA/P² below `thinness`) over more than `min_ha` hectares. Address points
+    on them go to the nearest lot instead (model.place.assign_points)."""
+    ids = parcels["Parcel_ID"].fillna("").astype(str).str.strip()
+    proj = parcels.geometry.to_crs(26919)
+    thin = (4 * np.pi * proj.area / proj.length.replace(0, np.nan) ** 2 < thinness) & (proj.area > min_ha * 1e4)
+    return ids.str.fullmatch(NON_LOT_IDS) | (ids.str.fullmatch(PLACEHOLDER_IDS) & thin.fillna(False))
 
 
 def _acs_long(wide: pd.DataFrame, table: str) -> pd.DataFrame:

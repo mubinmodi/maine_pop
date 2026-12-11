@@ -1,6 +1,6 @@
 // The data-point editor: a risk model with live sliders. Every change calls onChange;
 // the map and the result charts redraw from the preview it returns.
-import type { Preview, RiskModel, Schema } from "./api";
+import { areaOf, type Preview, type RiskModel, type Schema } from "./api";
 
 const Z = 1.645;
 const OR_MIN = 0.1, OR_MAX = 20;           // odds-ratio slider range, on a log scale
@@ -219,7 +219,7 @@ function renderResult(el: HTMLElement, p: Preview, schema: Schema, model: RiskMo
   el.innerHTML = `
     <div class="dp-headline">
       <div><b>${Math.round(c.estimate).toLocaleString()}</b><span class="moe"> ± ${Math.round(Z * c.se).toLocaleString()}</span>
-        <div class="hint">expected in Portland</div></div>
+        <div class="hint">expected in ${esc(areaOf(schema).short_name)}</div></div>
       <div><b>${pct(c.share)}</b><span class="moe"> ± ${pct(Z * c.share_se)}</span>
         <div class="hint">of ${esc(who)}</div></div>
     </div>

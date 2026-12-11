@@ -2,13 +2,13 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import {
-  deleteDatapoint, exportUrl, getDetail, getGeometry, getLayer, getPeople, getPeopleRuns, getSchema, previewDatapoint, previewDetail,
+  areaOf, deleteDatapoint, exportUrl, getDetail, getGeometry, getLayer, getPeople, getPeopleRuns, getSchema, previewDatapoint, previewDetail,
   saveDatapoint, type LayerValues, type People, type RiskModel, type Schema,
 } from "./api";
 import { mountControls, type State } from "./controls";
 import { openEditor } from "./editor";
 import { levelForZoom, levelLabel, zoomForLevel } from "./levels";
-import { divergingBreaks, fmt, renderLegend, renderLevel } from "./mapLayer";
+import { divergingBreaks, fmt, renderLegend, renderLevel, setAreaName } from "./mapLayer";
 import { showDetail } from "./panel";
 import { peopleLayers, peopleTooltip } from "./peopleLayers";
 import { mountPeopleControls, mountPeopleHere, renderPeopleLegend } from "./peoplePanels";
@@ -20,12 +20,36 @@ import { PersonTable } from "./personTable";
 
 // Zoom that frames an area's people when it is clicked.
 const PEOPLE_ZOOM: Record<string, number> = { tract: 14.5, block_group: 15, block: 16, parcel: 17.5 };
+const MAX_TRACTS = 12;     // a county's people load at most this many tracts at once
+const CULL_OVER = 20000;   // levels with more features than this draw only those near the screen
+
+/** Each feature's bounding box [west, south, east, north], by its id. */
+function boundingBoxes(fc: GeoJSON.FeatureCollection): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  for (const f of fc.features) {
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    const walk = (c: unknown): void => {
+      if (Array.isArray(c) && typeof c[0] === "number") {
+        const [x, y] = c as number[];
+        box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+      } else if (Array.isArray(c)) c.forEach(walk);
+    };
+    walk((f.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon | null)?.coordinates ?? []);
+    if (box[0] <= box[2]) out.set(String(f.properties?.id), box);
+  }
+  return out;
+}
 
 const BASEMAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
 
 async function start() {
   let schema: Schema = await getSchema();
   document.getElementById("disclosure-text")!.textContent = schema.disclosure;
+  const area = areaOf(schema);
+  const perArea = area.level !== "city";           // a county loads its people a few tracts at a time
+  let tracts: string[] = [];
+  setAreaName(area.short_name);
+  document.title = `${area.short_name} Synthetic Population · Map`;
 
   const state: State = {
     variable: "population", category: "total", measure: "estimate", scheme: "green_blue", height: "population",
@@ -40,6 +64,13 @@ async function start() {
     container: "map", style: BASEMAP, center: [-70.27, 43.665], zoom: 12, pitch: 45, bearing: -15,
     maxBounds: [[-70.6, 43.5], [-69.9, 43.85]], attributionControl: { compact: true },
   });
+  // A study area other than Portland (a county) brings its own extent: start on it, and pan only near it.
+  const bbox = areaOf(schema).bbox;
+  if (bbox) {
+    const [w, s, e, n] = bbox, pad = 0.15;
+    map.setMaxBounds([[w - pad, s - pad], [e + pad, n + pad]]);
+    map.fitBounds([[w, s], [e, n]], { padding: 40, pitch: 45, bearing: -15, duration: 0 });
+  }
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
   // 3D on/off: extrudes areas (parcels as buildings) or lays them flat. Kept in step with
   // the sidebar's "3D buildings and areas" checkbox.
@@ -132,11 +163,24 @@ async function start() {
     recentre = false;
   }
 
+  // Big levels (a county's parcels and blocks) draw only the features near the screen: the
+  // view plus one screen on every side, rebuilt when the view moves out of that window.
+  let areaWindow: number[] | null = null;
+  const windowed = () => !!areaArgs && areaArgs[1].features.length > CULL_OVER;
+  function viewOutsideWindow() {
+    if (!windowed()) return false;
+    const b = map.getBounds();
+    return !areaWindow || b.getWest() < areaWindow[0] || b.getSouth() < areaWindow[1] || b.getEast() > areaWindow[2] || b.getNorth() > areaWindow[3];
+  }
   function draw() {
     const fade = peopleOn();
-    if (areaArgs && (!areaLayer || fade !== areaFaded)) {
+    if (areaArgs && (!areaLayer || fade !== areaFaded || viewOutsideWindow())) {
       const [level, geometry, color, extrude, opts] = areaArgs;
-      areaLayer = renderLevel(level, geometry, color, extrude, { ...opts, fade });
+      if (windowed()) {
+        const b = map.getBounds(), dx = b.getEast() - b.getWest(), dy = b.getNorth() - b.getSouth();
+        areaWindow = [b.getWest() - dx, b.getSouth() - dy, b.getEast() + dx, b.getNorth() + dy];
+      } else areaWindow = null;
+      areaLayer = renderLevel(level, geometry, color, extrude, { ...opts, fade, window: areaWindow });
       areaFaded = fade;
     }
     const pl = view ? peopleLayers(view, map.getZoom()) : [];
@@ -150,8 +194,11 @@ async function start() {
     const controls = document.getElementById("controls")!;
     const after = controls.querySelector(".datapoints") ?? controls.querySelector(".search");
     after?.after(peopleSection);
+    const scope = !perArea ? undefined
+      : view ? `in the ${tracts.length} tract${tracts.length === 1 ? "" : "s"} on screen`
+      : "Zoom in to blocks to load the synthetic households there.";
     mountPeopleControls(peopleSection, view, draw, () => view && personTable.show(view),
-      player ? () => { pstate.show = true; pstate.anyZoom = true; player!.show(); draw(); } : undefined);
+      player ? () => { pstate.show = true; pstate.anyZoom = true; player!.show(); draw(); } : undefined, scope);
   }
 
   /** Colour people by a data point and drop filters on ones that no longer exist. */
@@ -180,7 +227,7 @@ async function start() {
       getGeometry(level),
       colorReq,
       state.height === "none" ? Promise.resolve(null) : getLayer(level, heightVar, heightCat, "estimate", []),
-      vsCity && !editing ? getLayer("city", state.variable, state.category, "share", []) : Promise.resolve(null),
+      vsCity && !editing ? getLayer(area.level, state.variable, state.category, "share", []) : Promise.resolve(null),
     ]).catch((e) => { editing?.editor.showError(e.message); status.textContent = e.message; throw e; });
     if (vsCity && editing) {            // compare with the Portland-wide rate of the draft
       const p = color as Awaited<ReturnType<typeof previewDatapoint>>;
@@ -228,16 +275,21 @@ async function start() {
       pstate.focus = null;
       if (draft) startEditing(draft, isSavedId(draft.id)); else { panel.hidden = true; refresh(); }
     }, draft ? "Back to editor" : undefined);
-    if (view && level !== "county" && level !== "state") {
+    if (perArea && level !== area.level && level !== "county" && level !== "state") {
+      // Load the clicked area's tract (with the tracts on screen) before counting its people.
+      const tract = level === "parcel" ? String(d.area.tract ?? "") : id.slice(0, 11);
+      if (tract) await loadTracts([tract, ...(await tractsOnScreen()).filter((t) => t !== tract)]).catch(() => {});
+    }
+    if (view && level !== area.level && level !== "county" && level !== "state") {
       // The clicked area's own people: summary, table and CSV; people elsewhere fade on the map.
       const focus = { level, id };
-      pstate.focus = level === "city" ? null : focus;
+      pstate.focus = focus;
       const here = document.createElement("section");
       panel.querySelector("p.hint")?.after(here);
       const show = () => map.flyTo({ center: [d.area.lon, d.area.lat], zoom: Math.max(map.getZoom(), PEOPLE_ZOOM[level] ?? MIN_ZOOM), speed: 1.4 });
       mountPeopleHere(here, view.pop, focus, show);
       // Clicking a structure while zoomed out goes straight to its people.
-      if (pstate.show && map.getZoom() < MIN_ZOOM && level !== "city") show();
+      if (pstate.show && map.getZoom() < MIN_ZOOM) show();
     }
     refresh();
   }
@@ -323,7 +375,8 @@ async function start() {
   const remountControls = () => { mountControls(document.getElementById("controls")!, schema, state, handlers); mountPeople(); };
   remountControls();
   sync3d();
-  getPeople().then((p) => {
+  /** The first people loaded: build the view and the simulation player. */
+  function adopt(p: People) {
     view = new PeopleView(new Population(p, "main", schema), pstate);
     view.onChange = () => { fitOpenHousehold(); draw(); };
     mainPeople = p;
@@ -332,13 +385,73 @@ async function start() {
       if (runs.length < 2) return;
       player = new Player(document.getElementById("player")!, runs, p,
         (frame, run) => view!.setRun(frame, run.name),
-        () => { pstate.anyZoom = false; if (mainPeople) view!.setRun(mainPeople, "main"); else draw(); });
+        () => { pstate.anyZoom = false; if (mainPeople) view!.setRun(mainPeople, "main"); else draw(); },
+        fetchRun);
       mountPeople();
     }).catch(() => { /* no saved runs: the player stays hidden */ });
-  }).catch((e) => { peopleSection.innerHTML = `<h2>People</h2><p class="hint">People are unavailable: ${e.message}</p>`; });
+  }
+
+  // A city's whole run loads at once. A county is too big: only the tracts on screen (at
+  // block zoom, or any zoom while the player is open) or a clicked area's tract are loaded.
+  const fetchRun = (run: string) => getPeople(run, perArea ? tracts : undefined);
+  let loadSeq = 0, pending = "";
+  async function loadTracts(want: string[]) {
+    if (!perArea || !want.length || (view && want.every((t) => tracts.includes(t)))) return;
+    const next = want.slice(0, MAX_TRACTS);
+    const key = [...next].sort().join();
+    if (key === pending) return;                  // the same tracts are already on their way
+    pending = key;
+    const seq = ++loadSeq;
+    const p = await getPeople("main", next).finally(() => { if (seq === loadSeq) pending = ""; });
+    if (seq !== loadSeq) return;                  // a newer load started meanwhile
+    tracts = next;
+    if (!view) { adopt(p); return; }
+    // Keep the open household (and picked person) across the reload, by run-wide person ID.
+    const sel = view.selection, pop = view.pop;
+    const keep = sel ? pop.person(sel.person ?? pop.members(sel.unit)[0]).id : null;
+    mainPeople = p;
+    if (player?.open) player.setPeople(p, fetchRun);
+    else {
+      player?.setPeople(p, fetchRun);
+      view.setRun(p, "main");
+    }
+    if (keep !== null && !player?.open) {
+      const k = (p.ids ?? []).indexOf(keep);
+      if (k >= 0) { if (sel!.person !== null) view.pick(k); else view.open(view.pop.person(k).unit); }
+    }
+    mountPeople();
+  }
+  /** Tracts whose bounding box meets the screen (grown by `margin` screens on every side),
+   * nearest the centre first. */
+  async function tractsOnScreen(margin = 0): Promise<string[]> {
+    const boxes = await tractBoxes!;
+    const b = map.getBounds(), c = map.getCenter();
+    const mx = (b.getEast() - b.getWest()) * margin, my = (b.getNorth() - b.getSouth()) * margin;
+    const [W, S, E, N] = [b.getWest() - mx, b.getSouth() - my, b.getEast() + mx, b.getNorth() + my];
+    const hits = [...boxes].filter(([, [w, s, e, n]]) => w <= E && e >= W && s <= N && n >= S);
+    const dist = ([, [w, s, e, n]]: [string, number[]]) => ((w + e) / 2 - c.lng) ** 2 + ((s + n) / 2 - c.lat) ** 2;
+    return hits.sort((x, y) => dist(x) - dist(y)).map(([id]) => id);
+  }
+  const tractBoxes = perArea ? getGeometry("tract").then(boundingBoxes) : null;
+  if (perArea) {
+    mountPeople();
+    map.on("moveend", async () => {
+      if (!pstate.show || (map.getZoom() < MIN_ZOOM && !pstate.anyZoom)) return;
+      // Load only when a tract on screen is missing; then also fetch the tracts around the
+      // screen and keep the loaded ones, so short pans find their people already there.
+      const inView = await tractsOnScreen().catch(() => [] as string[]);
+      if (!inView.length || (view && inView.every((t) => tracts.includes(t)))) return;
+      const around = await tractsOnScreen(0.5).catch(() => [] as string[]);
+      loadTracts([...new Set([...inView, ...around, ...tracts])]).catch(() => {});
+    });
+  } else {
+    getPeople().then(adopt)
+      .catch((e) => { peopleSection.innerHTML = `<h2>People</h2><p class="hint">People are unavailable: ${e.message}</p>`; });
+  }
 
   let lastLevel = "";
   map.on("load", refresh);
+  map.on("moveend", () => { if (viewOutsideWindow()) draw(); });
   map.on("zoomend", () => {
     const level = levelForZoom(schema.levels, map.getZoom()).id;
     if (level !== lastLevel) { lastLevel = level; refresh(); }

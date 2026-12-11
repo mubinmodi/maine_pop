@@ -60,6 +60,11 @@ def build_fixtures(root: Path) -> Path:
                                      "NAMELSAD": ["Census Tract 1", "Census Tract 2"]},
                                     geometry=[box(X0, Y0, X0 + W, Y0 + W), outside], crs=4326),
                    root / "tiger_tract.zip")
+    # Towns (county subdivisions): Fixtureville over the place, Elsewhere over the next tract.
+    _shapefile_zip(gpd.GeoDataFrame({"COUNTYFP": ["005", "005"], "NAME": ["Fixtureville", "Elsewhere"],
+                                     "GEOID": ["2300599999", "2300511111"]},
+                                    geometry=[box(X0, Y0, X0 + W, Y0 + W), outside], crs=4326),
+                   root / "tiger_cousub.zip")
     _shapefile_zip(gpd.GeoDataFrame({"COUNTYFP": ["005"] * 3, "GEOID": BG_IN + [BG_OUT],
                                      "NAMELSAD": ["Block Group 1", "Block Group 2", "Block Group 1"]},
                                     geometry=[left, right, outside], crs=4326),
@@ -86,6 +91,11 @@ def build_fixtures(root: Path) -> Path:
                                "PLACE_TYPE": "Apartment" if k else "Single Family", "MAP_BK_LOT": pid,
                                "ZIPCODE": "04101", "TOWN": "Fixtureville", "geometry": Point(c.x, c.y)})
     parcels.append({"Parcel_ID": "P00", "geometry": box(X0, Y0, X0 + 0.0001, Y0 + 0.0001)})  # split lot
+    # Parcel IDs are map/lot codes that repeat across towns: the next town over has a P00 too.
+    parcels.append({"Parcel_ID": "P00", "geometry": box(X0 + W + 0.001, Y0 + 0.001, X0 + W + 0.002, Y0 + 0.002)})
+    # A road right-of-way: a long thin polygon with no lot ID, and a named open-space strip.
+    parcels.append({"Parcel_ID": "", "geometry": box(X0, Y0 + W / 2 - 0.00003, X0 + W, Y0 + W / 2 + 0.00003)})
+    parcels.append({"Parcel_ID": "ROW", "geometry": box(X0 + 0.0001, Y0 + 0.0001, X0 + 0.0003, Y0 + 0.0003)})
     _geojson(gpd.GeoDataFrame(parcels, crs=4326), root / "parcels.json")
     _geojson(gpd.GeoDataFrame(points, crs=4326), root / "e911.json")
 
@@ -109,6 +119,9 @@ def build_fixtures(root: Path) -> Path:
     for name, df, member in (("pums_households", h, "psam_h23.csv"), ("pums_persons", p, "psam_p23.csv")):
         with zipfile.ZipFile(root / f"{name}.zip", "w") as z:
             z.writestr(member, df.to_csv(index=False))
+
+    # The Census 2020 tract-to-PUMA file (state, county, tract, PUMA).
+    (root / "tract_puma.txt").write_text("\ufeffSTATEFP,COUNTYFP,TRACTCE,PUMA5CE\n23,005,000100,01000\n23,005,000200,00900\n")
 
     geos = ([f"1500000US{bg}" for bg in BG_IN + [BG_OUT]] + [f"1400000US{TRACT}", "1600000US2399999",
             "0500000US23005", "0500000US23999", "0400000US23", "0400000US24"])

@@ -137,7 +137,7 @@ export class Population {
     const p = this.doc;
     const household = p.household[i] >= 0 ? p.household[i] : null, family = p.family[i] >= 0 ? p.family[i] : null;
     return {
-      id: i, age: p.age[i], unit: p.unit[i], parcel: p.parcels[p.parcel[i]], block: p.blocks[p.block[i]],
+      id: p.ids ? p.ids[i] : i, age: p.age[i], unit: p.unit[i], parcel: p.parcels[p.parcel[i]], block: p.blocks[p.block[i]],
       lon: p.lon[i], lat: p.lat[i], household, family,
       povertyRatio: p.poverty_ratio[i] >= 0 ? p.poverty_ratio[i] : null, fallback: !!p.fallback[i],
       role: household === null ? "Group quarters resident" : p.head[i] ? "Householder" : family !== null ? "Relative" : "Not related",
@@ -179,7 +179,7 @@ export class Population {
   // ---------------------------------------------------------------- finding people
 
   /** Tests whether a person lives in an area. Block ids begin with their tract (11 digits)
-   * and block group (12), so every level but parcel and city is a prefix of the block. */
+   * and block group (12), so every level but parcel and the whole study area is a prefix of the block. */
   matcher(f: Focus): (i: number) => boolean {
     const p = this.doc;
     if (f.level === "parcel") { const k = p.parcels.indexOf(f.id); return (i) => p.parcel[i] === k; }
@@ -187,7 +187,7 @@ export class Population {
       const ok = p.blocks.map((b) => b.startsWith(f.id));
       return (i) => ok[p.block[i]];
     }
-    return () => f.level === "city";
+    return () => true;                       // the study area (city or county) holds everyone
   }
 
   inArea(f: Focus): number[] {
@@ -204,7 +204,7 @@ export class Population {
     const p = this.doc;
     const n = /^\d+$/.test(q) ? Number(q) : NaN;
     const parcelHit = p.parcels.map((x) => { const k = x.replace(/\s+/g, "").toUpperCase(); return Number.isNaN(n) ? k.startsWith(q) : k === q; });
-    return (i) => i === n || p.family[i] === n || p.household[i] === n || parcelHit[p.parcel[i]];
+    return (i) => (p.ids ? p.ids[i] : i) === n || p.family[i] === n || p.household[i] === n || parcelHit[p.parcel[i]];
   }
 
   // ---------------------------------------------------------------- tables
@@ -216,7 +216,7 @@ export class Population {
     const p = this.doc, dims = this.dims();
     const cat = (id: string) => { const d = dims.find((x) => x.id === id); return (i: number) => { const c = d ? d.code(i) : -1; return c >= 0 ? d!.cats[c].id : ""; }; };
     return [
-      ["person_id", (i) => i],
+      ["person_id", (i) => (p.ids ? p.ids[i] : i)],
       ["family_id", (i) => (p.family[i] >= 0 ? p.family[i] : "")],
       ["parcel_id", (i) => p.parcels[p.parcel[i]]],
       ["AGE", (i) => p.age[i]],

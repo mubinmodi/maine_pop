@@ -111,9 +111,11 @@ def create_app(out_dir: str | Path = ROOT / "data" / "out", catalog_path: str | 
         return {"deleted": id}
 
     @api.get("/api/people")
-    def people(run: str | None = None):
-        """One run's people (the main run by default); /api/people/runs lists the runs."""
-        return Response(guard(lambda: atlas.people(run)), media_type="application/json")
+    def people(run: str | None = None, tracts: str | None = None):
+        """One run's people (the main run by default), optionally only those of some tracts
+        (comma-separated ids); /api/people/runs lists the runs."""
+        ids = [t for t in (tracts or "").split(",") if t]
+        return Response(guard(lambda: atlas.people(run, ids or None)), media_type="application/json")
 
     @api.get("/api/people/runs")
     def people_runs():

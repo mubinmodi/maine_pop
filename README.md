@@ -27,6 +27,16 @@ uv run pytest                # tests run on a built-in fixture town, offline
 
 The build steps can also run one at a time: `synthpop run`, `summarize`, `validate`, `publish`. Delete files in `data/interim/` to refetch an input.
 
+**Cumberland County.** The same commands build the whole county (28 towns, four PUMAs) into its own folder, leaving Portland's build alone:
+
+```bash
+uv run synthpop --study-area config/study_area_cumberland.yaml --data data/cumberland fetch
+uv run synthpop --study-area config/study_area_cumberland.yaml --data data/cumberland build --docs docs/cumberland
+uv run synthpop --study-area config/study_area_cumberland.yaml --data data/cumberland serve --port 8002
+```
+
+A study area is a place (`kind: place`, Portland) or a county (`kind: county`). In a county, every block group is fitted against the seed of the PUMA that contains it (from the Census 2020 tract-to-PUMA file), the county is the top map level, and the map loads synthetic people a few tracts at a time.
+
 **Front-end development:** run `uv run synthpop serve`, then `cd app && npm run dev` and open http://localhost:5173. Vite forwards `/api` and `/geo` to port 8000.
 
 ## Deploy

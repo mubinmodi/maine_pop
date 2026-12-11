@@ -27,7 +27,7 @@ export class HouseholdCard {
       const p = pop.person(i), sex = pop.label("sex", i)?.toLowerCase();
       return `<li><button data-i="${i}" class="${i === sel.person ? "on" : ""}" aria-pressed="${i === sel.person}">
         <i style="background:${view.colour(i)}"></i><span class="hc-role">${p.role}</span>
-        <span>${p.age}${sex ? `, ${sex}` : ""}</span><span class="hc-id">#${i}</span></button></li>`;
+        <span>${p.age}${sex ? `, ${sex}` : ""}</span><span class="hc-id">#${p.id}</span></button></li>`;
     }).join("");
     this.el.innerHTML = `
       <header><b>${h.title}</b> <span class="src">${h.size}</span>

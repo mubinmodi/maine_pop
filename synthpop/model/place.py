@@ -69,15 +69,24 @@ def is_residential(e911: pd.DataFrame) -> pd.Series:
     return ~ptype.isin(NON_RESIDENTIAL) & ~unit.str.upper().str.startswith("STE")
 
 
-def assign_points(e911: gpd.GeoDataFrame, parcels: gpd.GeoDataFrame, parcel_ids: set[str]) -> pd.Series:
+def assign_points(e911: gpd.GeoDataFrame, parcels: gpd.GeoDataFrame, parcel_ids: set[str],
+                  max_metres: float = 60.0) -> pd.Series:
     """Parcel for each address point: its parcel key when that key exists, else the
-    parcel it falls inside. None when neither lands on one of `parcel_ids`."""
+    parcel it falls inside, else the nearest parcel within `max_metres` (points placed in
+    the street, whose right-of-way is not a parcel). None when none of these lands on one
+    of `parcel_ids`."""
     by_key = e911["map_bk_lot"].where(e911["map_bk_lot"].isin(parcel_ids))
     unkeyed = e911[by_key.isna()]
     if len(unkeyed):
         hit = gpd.sjoin(unkeyed[["geometry"]], parcels[["parcel_id", "geometry"]], predicate="within", how="left")
         hit = hit[~hit.index.duplicated()]
         by_key = by_key.fillna(hit["parcel_id"])
+    off = e911[by_key.isna() | ~by_key.isin(parcel_ids)]
+    if len(off) and max_metres > 0:
+        lots = parcels[parcels["parcel_id"].isin(parcel_ids)][["parcel_id", "geometry"]].to_crs(26919)
+        near = gpd.sjoin_nearest(off[["geometry"]].to_crs(26919), lots, how="left", max_distance=max_metres)
+        near = near[~near.index.duplicated()]
+        by_key = by_key.where(by_key.isin(parcel_ids)).fillna(near["parcel_id"])
     return by_key.where(by_key.isin(parcel_ids))
 
 

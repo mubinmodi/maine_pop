@@ -22,7 +22,11 @@ export type Schema = {
   levels: Level[]; compare_with: Record<string, string[]>; variables: Variable[];
   datapoints: { available: boolean; factors: Factor[]; presets: RiskModel[] };
   confidence: Record<string, string>; disclosure: string;
+  // The study area: a city (Portland) or a county; its own level is the top map level.
+  area?: { level: string; name: string; short_name: string; bbox?: [number, number, number, number] };
 };
+/** The study area, with Portland city as the default for older servers. */
+export const areaOf = (s: Schema) => s.area ?? { level: "city", name: "Portland city", short_name: "Portland" };
 export type Confidence = "high" | "medium" | "low";
 export type Filter = { variable: string; category: string; op: ">" | ">=" | "<" | "<="; value: number; measure: "share" | "estimate" };
 export type LayerValues = {
@@ -86,6 +90,8 @@ export const deleteDatapoint = (id: string) => send<{ deleted: string }>("DELETE
 
 // The main run's synthetic persons, columnar: codes index each variable's schema categories (-1 blank).
 export type People = {
+  // Present when only some tracts were loaded: each person's position in the whole run (their ID).
+  ids?: number[];
   count: number; lon: number[]; lat: number[]; age: number[]; poverty_ratio: number[]; u: number[]; household: number[]; family: number[];
   parcel: number[]; parcels: string[]; block: number[]; blocks: string[]; fallback: number[];
   attributes: string[]; codes: Record<string, number[]>;
@@ -93,7 +99,12 @@ export type People = {
   // parcel's group-quarters residents), an index into units (centre and radius in metres).
   head: number[]; unit: number[]; units: { lon: number[]; lat: number[]; r: number[] };
 };
-export const getPeople = (run?: string) => json<People>(run && run !== "main" ? `/api/people?run=${encodeURIComponent(run)}` : "/api/people");
+export const getPeople = (run?: string, tracts?: string[]) => {
+  const q = new URLSearchParams();
+  if (run && run !== "main") q.set("run", run);
+  if (tracts) q.set("tracts", tracts.join(","));
+  return json<People>(`/api/people${q.size ? `?${q}` : ""}`);
+};
 // The saved runs, in playback order: main, placement draws, replicates, validation.
 export type PeopleRun = { name: string; kind: "main" | "draw" | "replicate" | "validation"; people: number; households: number };
 export const getPeopleRuns = () => json<PeopleRun[]>("/api/people/runs");

@@ -51,6 +51,29 @@ DISCLOSURE = ("All values inside Portland are synthetic estimates from a modelle
               "Census and State of Maine data. They describe likely distributions, not real residents.")
 
 
+def map_levels(top: str = "city", label: str = "City") -> list[dict]:
+    """Map levels by zoom. A county study area is larger, so each level starts one zoom earlier."""
+    if top == "city":
+        return MAP_LEVELS
+    return [{"id": top, "label": label, "min_zoom": 0, "max_zoom": 9.5},
+            {"id": "tract", "label": "Census tract", "min_zoom": 9.5, "max_zoom": 12},
+            {"id": "block_group", "label": "Block group", "min_zoom": 12, "max_zoom": 13.5},
+            {"id": "block", "label": "Census block", "min_zoom": 13.5, "max_zoom": 15.5},
+            {"id": "parcel", "label": "Parcel", "min_zoom": 15.5, "max_zoom": 24}]
+
+
+def compare_with(top: str = "city") -> dict[str, list[str]]:
+    """Where each level's detail panel looks for context: up to the study area, then county and state."""
+    if top == "city":
+        return COMPARE_WITH
+    return {"parcel": ["block", "block_group", "tract", "county", "state"], "block": ["block_group", "tract", "county", "state"],
+            "block_group": ["tract", "county", "state"], "tract": ["county", "state"], "county": ["state"]}
+
+
+def disclosure(short_name: str = "Portland") -> str:
+    return DISCLOSURE.replace("inside Portland", f"inside {short_name}")
+
+
 @dataclass
 class Filter:
     variable: str
@@ -70,13 +93,20 @@ class Filter:
 
 class Atlas:
     def __init__(self, db: duckdb.DuckDBPyConnection, catalog: Catalog, out_dir: Path,
-                 engine: DataPointEngine | None = None, store: DataPointStore | None = None):
+                 engine: DataPointEngine | None = None, store: DataPointStore | None = None, meta: dict | None = None):
+        # meta.json (from publish) says what the study area is; without it, Portland city.
+        self.meta = {"top_level": "city", "name": "Portland city", "short_name": "Portland", **(meta or {})}
+        self.top = self.meta["top_level"]
+        self.levels = map_levels(self.top, self.meta["name"])
+        self.compare = compare_with(self.top)
+        self.disclosure = disclosure(self.meta["short_name"])
         self.db = db
         self.catalog = catalog
         self.out = out_dir
         self.engine = engine
         self.store = store
         self._people: bytes | None = None
+        self._main: pd.DataFrame | None = None
         self._runs: list[dict] | None = None
         self._shared: tuple | None = None
         self._run_cache: OrderedDict[str, bytes] = OrderedDict()
@@ -92,9 +122,11 @@ class Atlas:
         db.execute(f"CREATE TABLE search_index AS SELECT * FROM read_parquet('{out / 'search.parquet'}')")
         db.execute("CREATE INDEX stats_area ON stats(level, area_id)")
         db.execute("CREATE INDEX stats_var ON stats(level, variable, category)")
-        city = db.execute("SELECT area_id FROM areas WHERE level = 'city'").fetchone()
-        engine = DataPointEngine(out, catalog, city[0]) if city else None
-        return cls(db, catalog, out, engine, DataPointStore(datapoints_path, catalog))
+        meta = json.loads((out / "meta.json").read_text()) if (out / "meta.json").exists() else {}
+        top = meta.get("top_level", "city")
+        city = db.execute("SELECT area_id FROM areas WHERE level = ?", [top]).fetchone()
+        engine = DataPointEngine(out, catalog, city[0], top) if city else None
+        return cls(db, catalog, out, engine, DataPointStore(datapoints_path, catalog), meta)
 
     def _q(self, sql: str, params: list | None = None):
         """Run a query on its own cursor: the API calls the atlas from several threads,
@@ -123,13 +155,15 @@ class Atlas:
                     "categories": [{"id": c.id, "label": c.label} for c in self.catalog.variable(f).categories]}
                    for f in risk_factors(self.catalog)]
         return {
-            "levels": MAP_LEVELS,
-            "compare_with": COMPARE_WITH,
+            "levels": self.levels,
+            "compare_with": self.compare,
+            "area": {"level": self.top, "name": self.meta["name"], "short_name": self.meta["short_name"],
+                     **({"bbox": self.meta["bbox"]} if self.meta.get("bbox") else {})},
             "variables": totals + [v for v in base["variables"]] + saved,
             "datapoints": {"available": bool(self.engine and self.engine.available), "factors": factors,
                            "presets": [self._client_model(RiskModel.parse(p, self.catalog)) for p in PRESETS.values()]},
             "confidence": {"high": "CV ≤ 12%", "medium": "CV 12–40%", "low": "CV > 40%"},
-            "disclosure": DISCLOSURE,
+            "disclosure": self.disclosure,
         }
 
     # ------------------------------------------------------------------ values
@@ -149,7 +183,7 @@ class Atlas:
         return self.engine.compute(model, level)
 
     def _check(self, level: str, variable: str) -> None:
-        if level not in COMPARE_WITH:
+        if level not in self.compare:
             raise KeyError(f"unknown level {level!r}")
         if variable not in self._variables:
             raise KeyError(f"unknown variable {variable!r}")
@@ -203,11 +237,29 @@ class Atlas:
 
     # ------------------------------------------------------------------ people
 
-    def people(self, run: str | None = None) -> bytes:
+    def people(self, run: str | None = None, tracts: list[str] | None = None) -> bytes:
         """One run's synthetic persons as one columnar JSON document (the main run unless
         `run` names another). Each attribute is a list of codes into that variable's schema
         categories (-1 for blank), so the app can colour, filter and apply risk models with
-        no more requests. The main run is built once; the last few other runs are cached."""
+        no more requests. The main run is built once; the last few other runs are cached.
+
+        `tracts` keeps only the people of those tracts (a county is too big to send whole);
+        the document then carries `ids`, each person's position in the full run, so IDs stay
+        the same however the people are loaded."""
+        if tracts:
+            key = f"{run or 'main'}|{','.join(sorted(set(tracts)))}"
+            if key in self._run_cache:
+                self._run_cache.move_to_end(key)
+                return self._run_cache[key]
+            if run not in (None, "", "main") and run not in {r["name"] for r in self.people_runs()}:
+                raise KeyError(f"no run {run!r}")
+            p = self._main_frame() if run in (None, "", "main") else self._run_frame(run)
+            keep = p["block"].astype(str).str[:11].isin(set(tracts)).to_numpy()
+            body = self._people_body(p[keep].reset_index(drop=True), ids=np.flatnonzero(keep))
+            self._run_cache[key] = body
+            while len(self._run_cache) > 24:
+                self._run_cache.popitem(last=False)
+            return body
         if run in (None, "", "main"):
             if self._people is None:
                 path = self.out / "people.parquet"
@@ -225,6 +277,14 @@ class Atlas:
         while len(self._run_cache) > 8:
             self._run_cache.popitem(last=False)
         return body
+
+    def _main_frame(self) -> pd.DataFrame:
+        if self._main is None:
+            path = self.out / "people.parquet"
+            if not path.exists():
+                raise KeyError("no people published; run `synthpop publish`")
+            self._main = pd.read_parquet(path)
+        return self._main
 
     def _run_frame(self, run: str) -> pd.DataFrame:
         """A run's persons rebuilt from people_runs/: the run's own columns joined to the
@@ -256,7 +316,7 @@ class Atlas:
             self._slots = pd.read_parquet(path) if path.exists() else pd.DataFrame()
         return self._slots if len(self._slots) else None
 
-    def _people_body(self, p: pd.DataFrame) -> bytes:
+    def _people_body(self, p: pd.DataFrame, ids: np.ndarray | None = None) -> bytes:
         attrs = [v.id for v in self.catalog.active if v.id in p.columns]
         codes = {}
         for a in attrs:
@@ -285,6 +345,8 @@ class Atlas:
             "unit": unit.tolist(),
             "units": {"lon": u["lon"].round(6).tolist(), "lat": u["lat"].round(6).tolist(), "r": np.maximum(np.floor(u["r"].to_numpy() * 10) / 10, 0.3).tolist()},
         }
+        if ids is not None:
+            body["ids"] = ids.astype(int).tolist()
         return json.dumps(body, separators=(",", ":")).encode()
 
     # ------------------------------------------------------------------ data points
@@ -292,11 +354,11 @@ class Atlas:
     def preview(self, raw: dict, level: str, measure: str = "share", filters: list[Filter] | None = None) -> dict:
         """A data point computed live from an unsaved risk model: map values for one
         level, the Portland-wide result and the breakdown by each risk factor."""
-        if level not in COMPARE_WITH:
+        if level not in self.compare:
             raise KeyError(f"unknown level {level!r}")
         model = RiskModel.parse(raw, self.catalog)
         layer = self._layer_from(self._datapoint_frame(model, level), measure, self._passing(level, filters or []))
-        city = self._datapoint_frame(model, "city").iloc[0]
+        city = self._datapoint_frame(model, self.top).iloc[0]
         return {"level": level, "variable": model.id, "category": "yes", **layer,
                 "city": {"estimate": round(float(city.estimate), 2), "se": round(float(city.se), 2),
                          "share": round(float(city.share), 5), "share_se": round(float(city.share_se), 5),
@@ -327,7 +389,7 @@ class Atlas:
 
     def _datapoint_values(self, level: str, area_id: str, models) -> dict:
         out = {}
-        if not (self.engine and self.engine.available) or level not in COMPARE_WITH:
+        if not (self.engine and self.engine.available) or level not in self.compare:
             return out
         for m in models:
             try:
@@ -366,12 +428,12 @@ class Atlas:
     def detail(self, level: str, area_id: str, extra: dict | None = None) -> dict:
         """Everything the click panel shows for one area. `extra` is an unsaved risk
         model to include, so the panel can show a data point while it is being edited."""
-        if level not in COMPARE_WITH:
+        if level not in self.compare:
             raise KeyError(f"unknown level {level!r}")
         models = list(self._saved.values()) + ([RiskModel.parse(extra, self.catalog)] if extra else [])
         a = self.area(level, area_id)
         comparisons = []
-        for cl in COMPARE_WITH[level]:
+        for cl in self.compare[level]:
             cid = a.get(cl)
             if not cid:
                 continue
@@ -387,10 +449,10 @@ class Atlas:
                     comparisons.append({"level": cl, "area_id": cid, "name": name, "source": source, "values": vals})
         values = self._values(level, area_id, "synthetic")
         values.update(self._datapoint_values(level, area_id, models))
-        published = self._values(level, area_id, "published") if level in ("block_group", "tract", "city") else {}
+        published = self._values(level, area_id, "published") if level in ("block_group", "tract", self.top) else {}
         return {"area": a, "source": "synthetic", "values": values, "published": published,
                 "comparisons": comparisons, "datapoints": [{"id": m.id, "label": m.label} for m in models],
-                "disclosure": DISCLOSURE}
+                "disclosure": self.disclosure}
 
     # ------------------------------------------------------------------ search
 
@@ -409,7 +471,7 @@ class Atlas:
     def export(self, level: str, fmt: str = "csv", area_ids: list[str] | None = None,
                filters: list[Filter] | None = None) -> tuple[bytes, str]:
         """The selected areas at one level, every variable, as CSV or GeoJSON."""
-        if level not in COMPARE_WITH:
+        if level not in self.compare:
             raise KeyError(f"unknown level {level!r}")
         ids = self._passing(level, filters or [])
         if area_ids:
@@ -435,7 +497,7 @@ class Atlas:
         table.insert(1, "source", "synthetic estimate")
         if fmt == "csv":
             buf = io.StringIO()
-            buf.write(f"# {DISCLOSURE}\n")
+            buf.write(f"# {self.disclosure}\n")
             table.to_csv(buf, index=False)
             return buf.getvalue().encode(), "text/csv"
         if fmt == "geojson":
@@ -444,7 +506,7 @@ class Atlas:
             props = t.astype(object).where(t.notna(), None).to_dict("index")   # NaN is not JSON: write null
             feats = [{"type": "Feature", "geometry": f["geometry"], "properties": {"area_id": f["properties"]["id"],
                       **props[f["properties"]["id"]]}} for f in geo["features"] if f["properties"]["id"] in props]
-            body = {"type": "FeatureCollection", "disclosure": DISCLOSURE, "features": feats}
+            body = {"type": "FeatureCollection", "disclosure": self.disclosure, "features": feats}
             return json.dumps(body).encode(), "application/geo+json"
         raise ValueError(f"unknown format {fmt!r}")
 

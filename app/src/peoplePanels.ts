@@ -40,7 +40,7 @@ export function personTooltip(pop: Population, i: number): string {
     show("poverty") && p.povertyRatio !== null && `Income: ${p.povertyRatio >= 501 ? "over 500" : p.povertyRatio}% of the poverty line (${show("poverty")!.toLowerCase()})`,
     p.household === null ? p.role : `${p.role} in household ${p.household} · ${(show("tenure") ?? "").toLowerCase()}`,
     ...pop.dims().filter((d) => d.kind === "datapoint").map((d) => `${esc(d.label)}: <b>${d.cats[d.code(i)].label.toLowerCase()}</b>`),
-    `Person ${i} · ${p.family !== null ? `family ${p.family}` : "not in a family"} · parcel ${esc(p.parcel)}`,
+    `Person ${p.id} · ${p.family !== null ? `family ${p.family}` : "not in a family"} · parcel ${esc(p.parcel)}`,
     `<i>${realisation(pop)}</i>`,
   ];
   return lines.filter(Boolean).join("<br>");
@@ -113,8 +113,11 @@ export function mountPeopleHere(el: HTMLElement, pop: Population, f: Focus, onSh
 
 /** The People section of the sidebar. Rebuilt whenever data points change. */
 export function mountPeopleControls(el: HTMLElement, view: PeopleView | null, onChange: () => void,
-                                    onTable?: () => void, onPlayer?: () => void) {
-  if (!view) { el.innerHTML = `<h2>People</h2><p class="hint">Loading synthetic people…</p>`; return; }
+                                    onTable?: () => void, onPlayer?: () => void, scope?: string) {
+  if (!view) {
+    el.innerHTML = `<h2>People</h2><p class="hint">${scope ? esc(scope) : "Loading synthetic people…"}</p>`;
+    return;
+  }
   const pop = view.pop, s = view.state;
   const dims = pop.dims();
   const dps = dims.filter((d) => d.kind === "datapoint");
@@ -132,7 +135,7 @@ export function mountPeopleControls(el: HTMLElement, view: PeopleView | null, on
   el.innerHTML = `
     <h2>People</h2>
     <label class="check"><input id="pp-show" type="checkbox" ${s.show ? "checked" : ""}> Show synthetic households</label>
-    <p class="hint">${pop.count.toLocaleString()} people from one run, as household circles spread over their parcel (circle area = household size). Zoom in to blocks to see them, and click a household to see its people.</p>
+    <p class="hint">${pop.count.toLocaleString()} people from one run${scope ? ` ${esc(scope)}` : ""}, as household circles spread over their parcel (circle area = household size). Zoom in to blocks to see them, and click a household to see its people.</p>
     <div class="pp-buttons"><button id="pp-table" class="ghost">Person table (one run)</button>
       <button id="pp-player" class="ghost" ${onPlayer ? "" : "hidden"}>▶ Play all simulations</button></div>
     <label>Colour people by <select id="pp-color">${colourOpts(s.colorBy)}</select></label>

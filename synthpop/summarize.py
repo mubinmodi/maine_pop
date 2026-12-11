@@ -1,6 +1,6 @@
 """Area stats: the one long table every later step reads (ADR 0001).
 
-    stats = summarize([main, *draws], replicates, catalog, city_id)   # synthetic rows
+    stats = summarize([main, *draws], replicates, catalog, top_id, top="city")   # synthetic rows
     pub = published(acs, catalog)                            # published ACS rows, same columns
 
 Columns: level, area_id, variable, category, estimate, se, share, share_se,
@@ -22,6 +22,12 @@ from .catalog import Catalog
 LEVEL_COLUMNS = {"parcel": "parcel_id", "block": "block", "block_group": "block_group",
                  "tract": "tract", "city": "city"}
 SYNTHETIC_LEVELS = list(LEVEL_COLUMNS)
+
+
+def level_columns(top: str = "city") -> dict[str, str]:
+    """Levels the synthetic population is summed to; `top` is the whole study area
+    (`city` for a place, `county` for a county)."""
+    return {"parcel": "parcel_id", "block": "block", "block_group": "block_group", "tract": "tract", top: top}
 TOTALS = {"population": "People", "households": "Households", "housing_units": "Housing units"}
 KEY = ["level", "area_id", "variable", "category"]
 COLUMNS = KEY + ["estimate", "se", "share", "share_se", "source", "confidence"]
@@ -46,12 +52,12 @@ def load_run(path: str | Path) -> RunData:
 
 # ---------------------------------------------------------------------- synthetic
 
-def counts(run: RunData, catalog: Catalog, city_id: str) -> pd.DataFrame:
+def counts(run: RunData, catalog: Catalog, city_id: str, top: str = "city") -> pd.DataFrame:
     """estimate and universe for every (level, area, variable, category) in one run."""
-    pp = run.persons.assign(tract=run.persons["block_group"].str[:11], city=city_id)
-    hh = run.households.assign(tract=run.households["block_group"].str[:11], city=city_id)
+    pp = run.persons.assign(tract=run.persons["block_group"].str[:11], **{top: city_id})
+    hh = run.households.assign(tract=run.households["block_group"].str[:11], **{top: city_id})
     frames = []
-    for level, col in LEVEL_COLUMNS.items():
+    for level, col in level_columns(top).items():
         for df, unit, total in ((pp, "person", "population"), (hh, "household", "households")):
             n = df.groupby(col).size()
             frames.append(_rows(level, n, total, "total", n))
@@ -66,8 +72,8 @@ def counts(run: RunData, catalog: Catalog, city_id: str) -> pd.DataFrame:
                     "estimate": c.to_numpy(float),
                     "universe": universe.reindex(c.index.get_level_values(0)).to_numpy(float)}))
     if run.capacity is not None:
-        cap = run.capacity.assign(tract=run.capacity["block_group"].str[:11], city=city_id)
-        for level, col in LEVEL_COLUMNS.items():
+        cap = run.capacity.assign(tract=run.capacity["block_group"].str[:11], **{top: city_id})
+        for level, col in level_columns(top).items():
             u = cap.groupby(col)["units"].sum()
             frames.append(_rows(level, u[u > 0], "housing_units", "total", u[u > 0]))
     out = pd.concat(frames, ignore_index=True)
@@ -80,7 +86,8 @@ def _rows(level, values: pd.Series, variable, category, universe: pd.Series) -> 
                          "universe": universe.to_numpy(float)})
 
 
-def summarize(draws: list[RunData], replicates: Iterable[RunData], catalog: Catalog, city_id: str) -> pd.DataFrame:
+def summarize(draws: list[RunData], replicates: Iterable[RunData], catalog: Catalog, city_id: str,
+              top: str = "city") -> pd.DataFrame:
     """Area stats from placement draws of the main run (draws[0] is the main run
     itself) and from replicate runs.
 
@@ -92,14 +99,14 @@ def summarize(draws: list[RunData], replicates: Iterable[RunData], catalog: Cata
               runs share the main run's placement random numbers, so it measures
               survey uncertainty. Placement variance is the spread across draws.
     """
-    first = counts(draws[0], catalog, city_id)
+    first = counts(draws[0], catalog, city_id, top)
     x0 = first["estimate"]
     s0 = _share(first)
 
     sum_x, sum_xx = x0.copy(), x0 ** 2
     sum_s, sum_ss = s0.copy(), s0 ** 2
     for d in draws[1:]:
-        c = counts(d, catalog, city_id)
+        c = counts(d, catalog, city_id, top)
         x, sh = c["estimate"], _share(c)
         sum_x, sum_xx = sum_x.add(x, fill_value=0), sum_xx.add(x ** 2, fill_value=0)
         sum_s, sum_ss = sum_s.add(sh, fill_value=0), sum_ss.add(sh ** 2, fill_value=0)
@@ -112,7 +119,7 @@ def summarize(draws: list[RunData], replicates: Iterable[RunData], catalog: Cata
     ss_s = pd.Series(0.0, index=x0.index)
     n = 0
     for rep in replicates:
-        r = counts(rep, catalog, city_id)
+        r = counts(rep, catalog, city_id, top)
         ss_x = ss_x.add(r["estimate"].sub(x0, fill_value=0) ** 2, fill_value=0)
         ss_s = ss_s.add(_share(r).sub(s0, fill_value=0) ** 2, fill_value=0)
         n += 1

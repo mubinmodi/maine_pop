@@ -1,4 +1,4 @@
-import { search, type Filter, type RiskModel, type Schema, type SearchHit } from "./api";
+import { areaOf, search, type Filter, type RiskModel, type Schema, type SearchHit } from "./api";
 import { SCHEMES, type ConfidenceMode, type Scheme } from "./mapLayer";
 
 export type State = {
@@ -34,7 +34,7 @@ export function mountControls(el: HTMLElement, schema: Schema, state: State, h: 
       .map((c) => `<option value="${c.id}" ${c.id === selected ? "selected" : ""}>${esc(c.label)}</option>`).join("");
 
   el.innerHTML = `
-    <h1>Portland, Maine<br><span>synthetic population</span></h1>
+    <h1>${esc(areaOf(schema).short_name)}, Maine<br><span>synthetic population</span></h1>
     <p class="about"><a href="/">How to use this map</a></p>
     <section class="search">
       <label for="q">Search an address, block group or tract</label>
@@ -119,8 +119,8 @@ export function mountControls(el: HTMLElement, schema: Schema, state: State, h: 
     if (vs.disabled && state.scheme === "vs_city") state.scheme = "green_blue";
     el.querySelectorAll<HTMLInputElement>('input[name="scheme"]').forEach((r) => (r.checked = r.value === state.scheme));
     el.querySelector("#scheme-hint")!.textContent = vs.disabled
-      ? "Switch to Share to compare each area with Portland as a whole."
-      : state.scheme === "vs_city" ? "Blue is below Portland's share, red above, grey about the same." : "";
+      ? `Switch to Share to compare each area with ${areaOf(schema).short_name} as a whole.`
+      : state.scheme === "vs_city" ? `Blue is below ${areaOf(schema).short_name}'s share, red above, grey about the same.` : "";
   };
   syncMeasure();
 

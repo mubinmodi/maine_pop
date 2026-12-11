@@ -1,4 +1,4 @@
-import type { Detail, Schema, Stat, Values } from "./api";
+import { areaOf, type Detail, type Schema, type Stat, type Values } from "./api";
 import { levelLabel } from "./levels";
 
 const Z = 1.645; // 90% margins, matching how ACS publishes MOEs
@@ -107,13 +107,14 @@ function comparisonTable(d: Detail, schema: Schema): string {
     <p class="hint">Shares with 90% margins. "ACS" columns are published Census estimates; county and state are not modelled.</p>`;
 }
 
-function dataPointRows(d: Detail): string {
+function dataPointRows(d: Detail, schema: Schema): string {
+  const area = areaOf(schema);
   const dps = d.datapoints ?? [];
   if (!dps.length) return "";
   const up = (id: string, level: string) => d.comparisons.find((c) => c.level === level && c.source === "synthetic")?.values[id]?.yes;
   const rows = dps.map((dp) => {
     const s = d.values[dp.id]?.yes;
-    const bg = up(dp.id, "block_group"), city = up(dp.id, "city");
+    const bg = up(dp.id, "block_group"), city = up(dp.id, area.level);
     return `<tr><th>${esc(dp.label)}</th>
       <td class="this">${s ? `${num(s.estimate)}<span class="moe"> ±${num(Z * s.se)}</span>` : "0"}</td>
       <td class="this">${s ? `${pct(s.share)}<span class="moe"> ±${pct(Z * s.share_se)}</span>` : "–"}</td>
@@ -121,7 +122,7 @@ function dataPointRows(d: Detail): string {
   }).join("");
   return `<h3>Data points</h3><div class="table-wrap"><table class="compare">
     <thead><tr><th></th><th>Expected<br><span class="src">cases</span></th><th>Rate<br><span class="src">this area</span></th>
-    <th>Block group<br><span class="src">rate</span></th><th>Portland<br><span class="src">rate</span></th></tr></thead>
+    <th>Block group<br><span class="src">rate</span></th><th>${esc(area.short_name)}<br><span class="src">rate</span></th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <p class="hint">Risk-model estimates on the synthetic population. Margins don't include uncertainty in the model's odds ratios.</p>`;
 }
@@ -147,7 +148,7 @@ export function showDetail(el: HTMLElement, d: Detail, schema: Schema, onClose: 
       ${countRow("People", people)}
       ${d.values.population && d.values.living_quarters?.group_quarters ? countRow("In group quarters", d.values.living_quarters.group_quarters) : ""}
     </div>
-    ${dataPointRows(d)}
+    ${dataPointRows(d, schema)}
     <p class="hint">Values are averages over 21 placements of the synthetic population, so a parcel can show 0.9 households. ± is the 90% margin.</p>
     ${people && people.estimate > 0 ? pyramid(d.values, schema) + shareBars("Race and ethnicity", "race_eth", d.values, schema)
       + shareBars("Educational attainment (25+)", "education", d.values, schema) : `<p class="empty">No synthetic residents placed here.</p>`}

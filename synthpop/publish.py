@@ -30,7 +30,7 @@ INSTITUTIONAL = {"School", "College - University", "Hospital", "Health Care", "N
                  "Government - Municipal", "Law Enforcement - County", "Law Enforcement -Municipal",
                  "Law Enforcement - Federal", "Fire Station", "EMS Station", "Library", "Post Office", "PSAP",
                  "Public Health Office", "Veterinarian"}
-SIMPLIFY = {"parcel": 0.000005, "block": 0.00002, "block_group": 0.00005, "tract": 0.0001, "city": 0.0002}
+SIMPLIFY = {"parcel": 0.000005, "block": 0.00002, "block_group": 0.00005, "tract": 0.0001, "city": 0.0002, "county": 0.0003}
 
 
 def land_use(types: pd.Series) -> str:
@@ -86,11 +86,12 @@ def publish(data: dict, capacity: pd.DataFrame, area: StudyArea, out_dir: str | 
     bgs["block_group"] = bgs["area_id"]
     tracts = data["tracts"].copy()
     tracts["tract"] = tracts["area_id"]
-    city = data["place"].copy()
-    city["name"] = area.place_name + " city"
+    top = area.top_level
+    city = data["place"].copy()                   # the study area's boundary: the city, or the county
+    city["name"] = area.top_name
 
     frames = []
-    for level, gdf in (("parcel", parcels), ("block", blocks), ("block_group", bgs), ("tract", tracts), ("city", city)):
+    for level, gdf in (("parcel", parcels), ("block", blocks), ("block_group", bgs), ("tract", tracts), (top, city)):
         g = gpd.GeoDataFrame(gdf, geometry="geometry", crs=4326)
         g["level"] = level
         for col in ("block", "block_group", "tract", "attrs"):
@@ -98,7 +99,8 @@ def publish(data: dict, capacity: pd.DataFrame, area: StudyArea, out_dir: str | 
                 g[col] = None
         if level in ("parcel", "block", "block_group"):
             g["tract"] = g["block_group"].str[:11]
-        g["city"], g["county"], g["state"] = city_id, county_id, state_id
+        g["city"] = city_id if area.kind == "place" else None
+        g["county"], g["state"] = county_id, state_id
         rp = g.geometry.representative_point()
         g["lon"], g["lat"] = rp.x.round(6), rp.y.round(6)
         frames.append(g[["level", "area_id", "name", "block", "block_group", "tract", "city", "county", "state",
@@ -107,21 +109,25 @@ def publish(data: dict, capacity: pd.DataFrame, area: StudyArea, out_dir: str | 
         geo["geometry"] = shapely.set_precision(geo.geometry.simplify(SIMPLIFY[level], preserve_topology=True), 1e-6)
         (out / "geo" / f"{level}.geojson").write_text(geo.to_json(drop_id=True))
 
-    extra = pd.DataFrame([
-        {"level": "county", "area_id": county_id, "name": "Cumberland County", "county": county_id, "state": state_id},
-        {"level": "state", "area_id": state_id, "name": "Maine", "state": state_id},
-    ])
+    extra = pd.DataFrame(([{"level": "county", "area_id": county_id, "name": "Cumberland County", "county": county_id,
+                            "state": state_id}] if area.kind == "place" else [])
+                         + [{"level": "state", "area_id": state_id, "name": "Maine", "state": state_id}])
     areas = pd.concat([pd.DataFrame(f.drop(columns="geometry")) for f in frames] + [extra], ignore_index=True)
     areas.to_parquet(out / "areas.parquet", index=False)
 
-    addr = pts[["address", "parcel_id", "geometry"]].dropna(subset=["address"]).drop_duplicates(["address", "parcel_id"])
+    town = pts["town"] if "town" in pts else pd.Series(area.short_name, index=pts.index)
+    addr = pts.assign(town=town.fillna(area.short_name))[["address", "town", "parcel_id", "geometry"]]
+    addr = addr.dropna(subset=["address"]).drop_duplicates(["address", "parcel_id"])
     search = pd.concat([
-        pd.DataFrame({"label": addr["address"] + ", Portland", "level": "parcel", "area_id": addr["parcel_id"],
+        pd.DataFrame({"label": addr["address"] + ", " + addr["town"], "level": "parcel", "area_id": addr["parcel_id"],
                       "lon": addr.geometry.x.round(6), "lat": addr.geometry.y.round(6), "kind": "address"}),
         areas[areas["level"].isin(["block_group", "tract", "city", "county", "state"])]
         .assign(label=lambda d: d["name"], kind="area")[["label", "level", "area_id", "lon", "lat", "kind"]],
     ], ignore_index=True)
     search.to_parquet(out / "search.parquet", index=False)
+    (out / "meta.json").write_text(json.dumps({"top_level": top, "top_id": area.top_id, "name": area.top_name,
+                                               "short_name": area.short_name, "kind": area.kind,
+                                               "bbox": [round(float(x), 5) for x in data["place"].total_bounds]}))
     return areas.groupby("level").size().to_dict()
 
 

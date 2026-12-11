@@ -7,6 +7,10 @@ const hex = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2),
 // Five-class ramps, light → dark, each checked with the dataviz palette validator
 // (monotone lightness, visible steps, light end ≥ 2:1 against the basemap).
 export type Scheme = "green_blue" | "heat" | "vs_city" | "spectrum";
+let AREA = "Portland";
+/** Name the study area in the "vs …" scheme and legend (Portland, or a county). */
+export function setAreaName(name: string) { AREA = name; SCHEMES.vs_city.label = `vs ${name}`; }
+
 export const SCHEMES: Record<Scheme, { label: string; colors: RGB[]; continuous?: boolean }> = {
   // Analogous green → teal → blue → indigo: the default for magnitude.
   green_blue: { label: "Green–blue", colors: ["#7cc495", "#36a9a0", "#1d87b4", "#2c56a3", "#2a2672"].map(hex) },
@@ -71,7 +75,30 @@ export type RenderOptions = {
   reference: number | null;      // Portland-wide value, for the vs_city scheme
   breaks: number[];              // class edges (differences from the reference for vs_city)
   fade?: boolean;                // people are shown: buildings turn to see-through glass (or flat and faint without 3D)
+  window?: number[] | null;      // [west, south, east, north]: draw only features meeting it (big levels)
 };
+
+// Each feature's bounding box, computed once per geometry file.
+const boxCache = new WeakMap<GeoJSON.FeatureCollection, Float64Array>();
+export function featureBoxes(fc: GeoJSON.FeatureCollection): Float64Array {
+  let b = boxCache.get(fc);
+  if (b) return b;
+  b = new Float64Array(fc.features.length * 4);
+  fc.features.forEach((f, i) => {
+    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+    const walk = (c: unknown): void => {
+      if (Array.isArray(c) && typeof c[0] === "number") {
+        const x = c[0] as number, y = c[1] as number;
+        if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y;
+      } else if (Array.isArray(c)) for (const d of c) walk(d);
+    };
+    // A feature can have no geometry (a sliver lost to simplification): it never meets a window.
+    walk((f.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon | null)?.coordinates ?? []);
+    b!.set([w, s, e, n], i * 4);
+  });
+  boxCache.set(fc, b);
+  return b;
+}
 
 export function classOf(v: number, breaks: number[]): number {
   let i = 0;
@@ -88,7 +115,9 @@ export function renderLevel(
 ): GeoJsonLayer {
   const vals = color.values;
   const lowHidden = opts.confidence === "hide";
-  const features = geometry.features.filter((f) => {
+  const win = opts.window, boxes = win ? featureBoxes(geometry) : null;
+  const features = geometry.features.filter((f, i) => {
+    if (boxes && win && (boxes[i * 4] > win[2] || boxes[i * 4 + 2] < win[0] || boxes[i * 4 + 1] > win[3] || boxes[i * 4 + 3] < win[1])) return false;
     if (!lowHidden) return true;
     const v = vals[(f.properties as { id: string }).id];
     return !v || v[2] !== "low";
@@ -160,8 +189,8 @@ export function renderLegend(el: HTMLElement, title: string, color: LayerValues,
       <li class="gradient-ticks">${knots.map((k) => `<span>${fmt(k, color.measure)}</span>`).join("")}</li>`;
   } else if (scheme === "vs_city" && reference !== null) {
     const [a, b] = [breaks[0], breaks[1]];
-    const labels = [`${pts(a)}+ below Portland`, `${pts(b)}–${pts(a)} below`, `within ${pts(b)} of Portland (${fmt(reference, "share")})`,
-                    `${pts(b)}–${pts(a)} above`, `${pts(a)}+ above Portland`];
+    const labels = [`${pts(a)}+ below ${AREA}`, `${pts(b)}–${pts(a)} below`, `within ${pts(b)} of ${AREA} (${fmt(reference, "share")})`,
+                    `${pts(b)}–${pts(a)} above`, `${pts(a)}+ above ${AREA}`];
     rows = colors.map((c, i) => `<li><i style="background:rgb(${c.join(",")})"></i>${labels[i]}</li>`).join("");
   } else {
     const edges = [0, ...breaks, color.max];

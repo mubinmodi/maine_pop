@@ -19,9 +19,9 @@ These are the steps to run by hand, once. Commands are for `zsh` or `bash` with 
 | URL | https://ma-5ce4446f22454607ad16ee51e42c72f0.ecs.us-east-2.on.aws |
 | Account and Region | 649852688863, us-east-2 (Ohio) |
 | Service | `maine-synthpop`, default cluster, 1 vCPU / 2 GB ARM64, one task, no password |
-| Image | `maine-synthpop:2e54efc-landing` in ECR (landing page at `/`, map at `/map/`) |
+| Image | `maine-synthpop:266d527` in ECR (landing page at `/`, map at `/map/`) |
 | Saved data points | `s3://maine-synthpop-649852688863/datapoints.yaml` |
-| Deployed | 27 October 2026 |
+| Deployed | 19 November 2026 (first deployed 27 October 2026) |
 
 This account can run 4 vCPU of Fargate at once, and another service already uses 0.5. A rollout starts the new task before stopping the old one, so a 2 vCPU task can't be updated; 1 vCPU leaves room, and one request is just as fast.
 

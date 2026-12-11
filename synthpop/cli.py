@@ -93,10 +93,10 @@ def cmd_summarize(args) -> None:
     reps = sorted(runs.glob("replicate_*"))
     draws = [runs / "main"] + sorted(runs.glob("draw_*"))
     t = time.time()
-    stats = S.summarize([S.load_run(d) for d in draws], (S.load_run(d) for d in reps), catalog, area.place_geoid)
+    stats = S.summarize([S.load_run(d) for d in draws], (S.load_run(d) for d in reps), catalog, area.top_id, area.top_level)
     pub = S.published(sources.load("acs"), catalog)
     pd.concat([stats, pub], ignore_index=True).to_parquet(out / "area_stats.parquet", index=False)
-    val = S.summarize([S.load_run(runs / "validation")], [], catalog, area.place_geoid)
+    val = S.summarize([S.load_run(runs / "validation")], [], catalog, area.top_id, area.top_level)
     val.to_parquet(out / "validation_stats.parquet", index=False)
     print(f"area_stats: {len(stats):,} synthetic + {len(pub):,} published rows from {len(reps)} replicates "
           f"and {len(draws)} placement draws ({time.time() - t:.1f}s)")
@@ -117,7 +117,7 @@ def cmd_validate(args) -> None:
     cap = pd.read_parquet(runs / "main" / "capacity.parquet")
     fits = pd.read_parquet(runs / "main" / "fits.parquet")
     persons = pd.read_parquet(runs / "main" / "persons.parquet", columns=["household_id"])
-    city = pub[(pub["level"] == "city")].set_index(["variable", "category"])["estimate"]
+    city = pub[(pub["level"] == sources.area.top_level)].set_index(["variable", "category"])["estimate"]
     match = hh["match"].value_counts(normalize=True)
     diagnostics = {
         "converged": fits["converged"].mean(), "iterations": fits["iterations"].median(),
@@ -129,8 +129,9 @@ def cmd_validate(args) -> None:
     holdout = frozenset((runs / "holdout_blocks.txt").read_text().split())
     blocks = pd.DataFrame(sources.load("blocks").drop(columns="geometry"))
     report = validate(stats[stats["source"] == "synthetic"], pd.read_parquet(out / "validation_stats.parquet"),
-                      pub, blocks, holdout, diagnostics)
+                      pub, blocks, holdout, diagnostics, top=sources.area.top_level, area_name=sources.area.short_name)
     md = Path(args.docs) / "validation.md"
+    md.parent.mkdir(parents=True, exist_ok=True)
     report.write(md, out / "validation")
     print(f"wrote {md}")
     for k, v in report.headline.items():

@@ -168,6 +168,16 @@ def test_people_are_one_columnar_document_coded_by_schema_category(atlas, catalo
     assert all(r > 0 for r in units["r"])
 
 
+def test_people_of_some_tracts_keep_their_run_ids(atlas):
+    whole = json.loads(atlas.people())
+    tract = whole["blocks"][whole["block"][0]][:11]
+    part = json.loads(atlas.people(None, [tract]))
+    in_tract = [i for i in range(whole["count"]) if whole["blocks"][whole["block"][i]].startswith(tract)]
+    assert part["ids"] == in_tract and part["count"] == len(in_tract)
+    assert [part["age"][k] for k in range(part["count"])] == [whole["age"][i] for i in in_tract]
+    assert json.loads(atlas.people(None, ["23005999999"]))["count"] == 0      # a tract with nobody
+
+
 def test_password_protects_everything_but_the_health_check(out_dir, tmp_path, datapoints_path):
     client = TestClient(create_app(out_dir, CATALOG_PATH, app_dir=tmp_path / "no-app",
                                    datapoints_path=datapoints_path, password="s3cret"))

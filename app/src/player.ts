@@ -30,14 +30,26 @@ export class Player {
   private timer: number | null = null;
   private fps = 1;
   private shown = -1;
+  private fetch: (run: string) => Promise<People>;
 
+  /** `fetch` loads one run's people; for a county it loads only the tracts on screen. */
   constructor(el: HTMLElement, runs: PeopleRun[], main: People,
-              onFrame: (p: People, run: PeopleRun, i: number) => void, onClose: () => void) {
+              onFrame: (p: People, run: PeopleRun, i: number) => void, onClose: () => void,
+              fetch: (run: string) => Promise<People> = (run) => getPeople(run)) {
     this.el = el;
     this.runs = runs;
     this.onFrame = onFrame;
     this.onClose = onClose;
+    this.fetch = fetch;
     this.cache.set("main", Promise.resolve(main));
+  }
+
+  /** Other people were loaded (another set of tracts): forget every run fetched for the old ones. */
+  setPeople(main: People, fetch: (run: string) => Promise<People>) {
+    this.cache.clear();
+    this.cache.set("main", Promise.resolve(main));
+    this.fetch = fetch;
+    if (this.open) this.go(this.i);
   }
 
   get open() { return !this.el.hidden; }
@@ -87,7 +99,7 @@ export class Player {
   private load(name: string): Promise<People> {
     let p = this.cache.get(name);
     if (!p) {
-      p = getPeople(name);
+      p = this.fetch(name);
       p.catch(() => this.cache.delete(name));
       this.cache.set(name, p);
       // Forget the oldest runs, but never the main run.

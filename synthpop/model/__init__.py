@@ -3,7 +3,7 @@
     inputs = model.prepare(data, catalog, area)     # once
     placed = model.run(inputs, Run.main())          # or Run.draw(d), Run.replicate(r), Run.validation(...)
 
-Every run fits seed units to each block group's ACS totals, together with its tract's
+Every run fits seed units (the PUMS records of the block group's own PUMA) to each block group's ACS totals, together with its tract's
 totals when the whole tract is in the study area (model.fit.fit_tract), turns the
 weights into whole households and group-quarters residents, and places every
 household on exactly one parcel. Totals at every level therefore add up.
@@ -61,7 +61,7 @@ class Run:
 class Inputs:
     catalog: Catalog
     area: StudyArea
-    units: pd.DataFrame               # one row per seed unit: unit kind, serial, structure
+    units: pd.DataFrame               # one row per seed unit: unit kind, serial, PUMA, structure
     members: pd.DataFrame             # seed persons with categories and their unit index
     A: np.ndarray                     # cells x units incidence
     cells: pd.DataFrame               # constraint, key, unit, acs cells
@@ -73,6 +73,7 @@ class Inputs:
     parcels: pd.DataFrame             # parcel_base(): block, block group, raw units, gq site
     blocks: pd.DataFrame              # 2020 blocks without geometry
     avg_household_pop: pd.Series      # people per housing unit, by block group (ACS)
+    bg_puma: pd.Series = None         # each block group's PUMA: only that PUMA's seed units are fitted to it
 
 
 @dataclass
@@ -94,7 +95,7 @@ def prepare(data: dict, catalog: Catalog, area: StudyArea) -> Inputs:
     hh_units["kind"] = "household"
     gq_people = persons[persons["living_quarters"] == "group_quarters"].copy()
     gq_units = pd.DataFrame({"SERIALNO": gq_people["SERIALNO"].to_numpy(), "kind": "group_quarters",
-                             "SPORDER": gq_people["SPORDER"].to_numpy()})
+                             "SPORDER": gq_people["SPORDER"].to_numpy(), "PUMA": gq_people["PUMA"].to_numpy()})
     units = pd.concat([hh_units.assign(SPORDER=0), gq_units], ignore_index=True)
     units["unit"] = np.arange(len(units))
 
@@ -153,8 +154,14 @@ def prepare(data: dict, catalog: Catalog, area: StudyArea) -> Inputs:
     base = parcel_base(data["parcels"], data["e911"], data["blocks"])
     occupied = est["B25002_002"].replace(0, np.nan)
     avg_household_pop = (est["B25008_001"] / occupied).fillna(2.0)
+    bgs = data["block_groups"]
+    bg_puma = (pd.Series(bgs["puma"].to_numpy(), index=bgs["area_id"]) if "puma" in bgs
+               else pd.Series(units["PUMA"].iloc[0], index=targets.index))
+    missing = set(bg_puma.reindex(targets.index).dropna()) - set(units["PUMA"])
+    if missing or bg_puma.reindex(targets.index).isna().any():
+        raise ValueError(f"block groups whose PUMA has no seed records: {sorted(missing)}")
     return Inputs(catalog, area, units, members, A, cells, weights, targets, se, tract_targets, tract_se,
-                  base, blocks, avg_household_pop)
+                  base, blocks, avg_household_pop, bg_puma.reindex(targets.index))
 
 
 def cell_totals(cells: pd.DataFrame, est: pd.DataFrame, moe: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -219,19 +226,26 @@ def run(inputs: Inputs, spec: Run) -> Placed:
         return t, np.where(exact, 0.0, s)
 
     # Fit tract by tract (a block group alone when its tract is not wholly in the study
-    # area); tract targets are perturbed independently of their block groups'.
+    # area); tract targets are perturbed independently of their block groups'. A tract
+    # lies in one PUMA, so its block groups are fitted with that PUMA's seed units only.
     results: dict[str, Fit] = {}
     bgs = list(inputs.targets.index)
+    unit_puma = inputs.units["PUMA"].to_numpy()
     for tract in dict.fromkeys(bg[:11] for bg in bgs):
         group = [bg for bg in bgs if bg[:11] == tract]
+        seed = unit_puma == inputs.bg_puma[group[0]]
+        A, w = inputs.A[:, seed], w0[seed]
         t, se = targets(inputs.targets, inputs.target_se, group, bg_rows)
         if tract in inputs.tract_targets.index:
             tt, tse = targets(inputs.tract_targets, inputs.tract_se, [tract])
-            fits_ = fit_tract(inputs.A, w0, t, se, tt[0], tse[0], bg_rows=bg_rows)
+            fits_ = fit_tract(A, w, t, se, tt[0], tse[0], bg_rows=bg_rows)
         else:
             # Tract-only cells are not fitted here: the tract has block groups outside the study area.
-            fits_ = [f for i in range(len(group)) for f in fit_tract(inputs.A, w0, t[i:i + 1], se[i:i + 1], bg_rows=bg_rows)]
-        results.update(zip(group, fits_))
+            fits_ = [f for i in range(len(group)) for f in fit_tract(A, w, t[i:i + 1], se[i:i + 1], bg_rows=bg_rows)]
+        for bg, f in zip(group, fits_):
+            full = np.zeros(len(w0))
+            full[seed] = f.weights
+            results[bg] = Fit(full, f.fitted, f.iterations, f.converged, f.max_rel_error)
 
     counts, fits, fitted = {}, [], {}
     for bg in bgs:

@@ -227,10 +227,11 @@ class DataPointEngine:
     those counts times the cell probabilities: one weighted sum, a few milliseconds.
     """
 
-    def __init__(self, out_dir: str | Path, catalog: Catalog, city_id: str):
+    def __init__(self, out_dir: str | Path, catalog: Catalog, city_id: str, top: str = "city"):
         out = Path(out_dir)
         self.catalog = catalog
         self.city_id = city_id
+        self.top = top                  # the study area's own level: "city" or "county"
         self.factors = risk_factors(catalog)
         self.available = (out / "cells_draws.parquet").exists()
         self._cache: dict[tuple[str, str], pd.DataFrame] = {}
@@ -260,9 +261,9 @@ class DataPointEngine:
         n_d, n_r = draws["n"].to_numpy(float), reps["n"].to_numpy(float)
 
         ids = {"parcel": draws["parcel_id"], "block": draws["block"], "block_group": draws["block_group"],
-               "tract": _prefix(draws["block_group"], 11), "city": pd.Series(city_id, index=draws.index)}
+               "tract": _prefix(draws["block_group"], 11), top: pd.Series(city_id, index=draws.index)}
         rep_ids = {"block_group": reps["block_group"], "tract": _prefix(reps["block_group"], 11),
-                   "city": pd.Series(city_id, index=reps.index)}
+                   top: pd.Series(city_id, index=reps.index)}
         self._levels: dict[str, dict] = {}
         for level, s in ids.items():
             area, areas = _factorize(s)
@@ -284,7 +285,7 @@ class DataPointEngine:
         for level, lv in self._levels.items():
             if level == "parcel":
                 lv["tract"] = np.where(lv["parent"] >= 0, tracts.get_indexer(bg[np.maximum(lv["parent"], 0)].str[:11]), -1)
-            elif level != "city":
+            elif level != self.top:
                 lv["tract"] = tracts.get_indexer(lv["areas"].str[:11])
         t = self._levels["tract"]["draws"]
         n_t = t["shape"][1]
@@ -377,7 +378,7 @@ class DataPointEngine:
 
     def _runs(self, level: str, kind: str, logit, inside, delta) -> tuple[np.ndarray, np.ndarray] | None:
         """Cases and universe by (run, area). A calibrated city is the sum of its tracts."""
-        if delta is not None and level == "city":
+        if delta is not None and level == self.top:
             r = self._runs("tract", kind, logit, inside, delta)
             return None if r is None else (r[0].sum(1, keepdims=True), r[1].sum(1, keepdims=True))
         lv = self._levels[level]
@@ -412,7 +413,7 @@ class DataPointEngine:
         tr = self._level("tract", logit, inside, delta)
         v_t = self._places_se(model) ** 2
         uni_t = self._tract_cells[:, inside].sum(1)
-        if level == "city":
+        if level == self.top:
             uni = uni_t.sum()
             return np.array([v_t.sum()]), np.array([v_t.sum() / max(uni, 1e-9) ** 2])
         t = self._levels[level]["tract"]
