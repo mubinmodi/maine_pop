@@ -1,4 +1,5 @@
 import { areaOf, type Detail, type Schema, type Stat, type Values } from "./api";
+import { icon } from "./icons";
 import { levelLabel } from "./levels";
 
 const Z = 1.645; // 90% margins, matching how ACS publishes MOEs
@@ -8,7 +9,7 @@ const ORANGE = "#eb6834";
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const pct = (v: number) => `${(v * 100).toFixed(v > 0 && v < 0.1 ? 1 : 0)}%`;
 const num = (v: number) => (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1));
-const chip = (c?: string) => (c ? `<span class="chip chip-${c}" title="Confidence: ${c}">${c}</span>` : "");
+const chip = (c?: string) => (c ? `<span class="chip chip-${esc(c)}" title="Confidence: ${esc(c)}">${esc(c)}</span>` : "");
 
 // Key shares shown side by side with the comparison areas.
 const COMPARE_ROWS: [string, string, string][] = [
@@ -34,7 +35,7 @@ const ATTR_LABELS: Record<string, string> = {
 function countRow(label: string, s: Stat | undefined): string {
   if (!s) return `<div class="count"><span>${label}</span><b>0</b></div>`;
   return `<div class="count"><span>${label}</span><b>${num(s.estimate)}</b>
-    <span class="moe">± ${num(Z * s.se)}</span>${chip(s.confidence)}</div>`;
+    <span class="moe" title="90% margin of error">± ${num(Z * s.se)}</span>${chip(s.confidence)}</div>`;
 }
 
 function pyramid(values: Values, schema: Schema): string {
@@ -120,42 +121,52 @@ function dataPointRows(d: Detail, schema: Schema): string {
       <td class="this">${s ? `${pct(s.share)}<span class="moe"> ±${pct(Z * s.share_se)}</span>` : "–"}</td>
       <td>${bg ? pct(bg.share) : "–"}</td><td>${city ? pct(city.share) : "–"}</td></tr>`;
   }).join("");
-  return `<h3>Data points</h3><div class="table-wrap"><table class="compare">
+  return `<h3>Health estimates</h3><div class="table-wrap"><table class="compare">
     <thead><tr><th></th><th>Expected<br><span class="src">cases</span></th><th>Rate<br><span class="src">this area</span></th>
     <th>Block group<br><span class="src">rate</span></th><th>${esc(area.short_name)}<br><span class="src">rate</span></th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <p class="hint">Risk-model estimates on the synthetic population. Margins don't include uncertainty in the model's odds ratios.</p>`;
+    <p class="hint">Health-model estimates averaged over the synthetic population. Margins don't include uncertainty in the model's odds ratios.</p>`;
 }
 
-export function showDetail(el: HTMLElement, d: Detail, schema: Schema, onClose: () => void, closeLabel?: string) {
+/** The detail panel: name, people and households, health estimates, a slot for one
+ * simulation's people (filled by main.ts), demographic charts, comparisons, then IDs,
+ * coordinates and parcel attributes on demand. Returns the people slot. */
+export function showDetail(el: HTMLElement, d: Detail, schema: Schema, onClose: () => void, closeLabel?: string): HTMLElement {
   const a = d.area;
   const attrs = Object.entries(a.attrs ?? {})
     .filter(([, v]) => v !== null && v !== undefined)
-    .map(([k, v]) => `<dt>${ATTR_LABELS[k] ?? k}</dt><dd>${typeof v === "boolean" ? (v ? "Yes" : "No") : esc(v)}</dd>`).join("");
+    .map(([k, v]) => `<dt>${esc(ATTR_LABELS[k] ?? k)}</dt><dd>${typeof v === "boolean" ? (v ? "Yes" : "No") : esc(v)}</dd>`).join("");
   const people = d.values.population?.total;
   el.innerHTML = `
-    <header>
-      <button class="close" aria-label="Close">×</button>
-      <div class="kicker">${esc(levelLabel(schema.levels, a.level))} · <code>${esc(a.area_id)}</code></div>
-      <h2>${esc(a.name)}</h2>
-      <div class="badge">Synthetic estimate</div>
-      <div class="loc">${a.lat?.toFixed(5)}, ${a.lon?.toFixed(5)}</div>
+    <header class="panel-head">
+      ${closeLabel ? `<button type="button" class="btn ghost tiny back">${icon("back")}${esc(closeLabel)}</button>` : ""}
+      <div class="panel-title">
+        <div class="kicker">${esc(levelLabel(schema.levels, a.level))} <span class="badge">Synthetic estimate</span></div>
+        <h2 id="panel-title" tabindex="-1">${esc(a.name)}</h2>
+      </div>
+      <button type="button" class="close icon-btn" aria-label="Close ${esc(a.name)}">${icon("close")}</button>
     </header>
-    ${attrs ? `<dl class="attrs">${attrs}</dl>` : ""}
-    <h3>Synthetic households and people</h3>
     <div class="counts">
-      ${countRow("Households", d.values.households?.total)}
       ${countRow("People", people)}
+      ${countRow("Households", d.values.households?.total)}
       ${d.values.population && d.values.living_quarters?.group_quarters ? countRow("In group quarters", d.values.living_quarters.group_quarters) : ""}
     </div>
+    <p class="hint">Averages over 21 placements of the synthetic population, so a parcel can show 0.9 households. ± is the 90% margin; the chip is its confidence.</p>
     ${dataPointRows(d, schema)}
-    <p class="hint">Values are averages over 21 placements of the synthetic population, so a parcel can show 0.9 households. ± is the 90% margin.</p>
+    <section class="people-slot" aria-label="People in one simulation"></section>
     ${people && people.estimate > 0 ? pyramid(d.values, schema) + shareBars("Race and ethnicity", "race_eth", d.values, schema)
       + shareBars("Educational attainment (25+)", "education", d.values, schema) : `<p class="empty">No synthetic residents placed here.</p>`}
     ${comparisonTable(d, schema)}
+    <details class="sec ids"><summary>${icon("chevron", "chev")}<span>IDs, location${attrs ? " and parcel attributes" : ""}</span></summary>
+      <div class="sec-body"><dl class="attrs">
+        <dt>${esc(levelLabel(schema.levels, a.level))} ID</dt><dd><code>${esc(a.area_id)}</code></dd>
+        <dt>Coordinates</dt><dd>${typeof a.lat === "number" ? a.lat.toFixed(5) : "–"}, ${typeof a.lon === "number" ? a.lon.toFixed(5) : "–"}</dd>
+        ${attrs}</dl></div>
+    </details>
     <p class="disclosure-small">${esc(d.disclosure)}</p>`;
-  if (closeLabel) el.querySelector("header")!.insertAdjacentHTML("afterbegin", `<button class="ghost tiny back">← ${esc(closeLabel)}</button>`);
   el.hidden = false;
+  el.scrollTop = 0;
   el.querySelector<HTMLButtonElement>(".close")!.onclick = onClose;
   el.querySelector<HTMLButtonElement>(".back")?.addEventListener("click", onClose);
+  return el.querySelector<HTMLElement>(".people-slot")!;
 }
