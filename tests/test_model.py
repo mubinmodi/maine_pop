@@ -170,6 +170,18 @@ def test_runs_are_reproducible_and_replicates_differ(inputs):
     assert not (len(r1) == len(r2) and (r1["parcel_id"].to_numpy() == r2["parcel_id"].to_numpy()).all())
 
 
+def test_an_area_published_as_empty_stays_empty_in_replicates():
+    # Rows: an empty area (the ACS's "0 ± 11" in every cell), a populated one. Last cell exact.
+    t = np.array([[0.0, 0.0, 0.0], [50.0, 0.0, 120.0]])
+    s = np.full_like(t, 11 / 1.645)
+    exact = np.array([False, False, True])
+    for seed in range(5):
+        out = model.perturb_targets(t, s, exact, np.random.default_rng(seed))
+        assert (out[0] == 0).all()                      # nothing drawn into the empty area
+        assert out[1, 2] == 120 and out[1, 0] != 50      # controls fixed, other cells perturbed
+        assert (out >= 0).all()
+
+
 def test_validation_run_never_reads_held_out_block_counts(inputs):
     held = model.holdout_blocks(inputs, 0.25, seed=1)
     assert held

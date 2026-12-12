@@ -1,0 +1,25 @@
+# Waldo County, Maine: the whole county as one study area.
+#   uv run synthpop --study-area config/study_area_waldo.yaml --data data/waldo fetch
+#   uv run synthpop --study-area config/study_area_waldo.yaml --data data/waldo build --docs docs/waldo
+#   uv run synthpop --study-area config/study_area_waldo.yaml --data data/waldo serve
+# Its tracts fall in one PUMA (00500), found from the Census
+# 2020 tract-to-PUMA file; each block group is fitted against its own PUMA's seed.
+name: Waldo County, Maine
+kind: county
+state_fips: "23"
+county_fips: "027"
+e911_county: Waldo County
+
+vintages:
+  acs: 2024                 # ACS 2020-2024 5-year
+  pums: 2024                # PUMS 2020-2024 5-year
+  tiger: 2024               # tracts, block groups (2020 geography)
+  blocks: 2020              # 2020 Census blocks with POP20 / HOUSING20
+  places: 2025              # CDC PLACES release (BRFSS 2023): adult health measures by tract
+
+model:
+  replicates: 80            # PUMS replicate weight sets
+  holdout_fraction: 0.2     # blocks hidden in the validation run
+  placement_draws: 20       # extra placements of the main run, for parcel expected values
+  fit_tracts: true          # fit each tract's block groups together, with the tract's ACS totals too
+  random_seed: 20261022

@@ -35,6 +35,18 @@ uv run synthpop --study-area config/study_area_cumberland.yaml --data data/cumbe
 uv run synthpop --study-area config/study_area_cumberland.yaml --data data/cumberland serve --port 8002
 ```
 
+**Every Maine county.** Each of Maine's 16 counties has a config, `config/study_area_<county>.yaml`. One script fetches and builds any of them, each into `data/<county>` and `docs/<county>`, three at a time:
+
+```bash
+scripts/build_counties.sh                  # all 16 (about an hour on an 8-core laptop)
+scripts/build_counties.sh knox waldo       # just these; JOBS=2 changes how many run at once
+uv run synthpop --study-area config/study_area_knox.yaml --data data/knox serve --port 8010
+```
+
+Each county logs to `data/<county>/build.log`, and a failed county doesn't stop the others. Each county is still its own study area with its own map; there isn't yet one map of the whole state.
+
+The state parcel layer leaves out some whole towns and most unorganized territory: about half the housing in Somerset and Piscataquis, a third in Penobscot and Waldo, under 3% in Cumberland, Sagadahoc, Hancock, Knox and Washington. There, each census block with 2020 people or housing that parcels cover less than 10% of becomes a **stand-in parcel**, keyed `block:<GEOID>`, and its households are placed within the block. Each county's validation report gives the share of housing on stand-ins.
+
 A study area is a place (`kind: place`, Portland) or a county (`kind: county`). In a county, every block group is fitted against the seed of the PUMA that contains it (from the Census 2020 tract-to-PUMA file), the county is the top map level, and the map loads synthetic people a few tracts at a time.
 
 **Front-end development:** run `uv run synthpop serve`, then `cd app && npm run dev` and open http://localhost:5173. Vite forwards `/api` and `/geo` to port 8000.

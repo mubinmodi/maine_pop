@@ -108,6 +108,7 @@ def cmd_validate(args) -> None:
     import pandas as pd
 
     from .validate import validate
+    from .sources import STANDIN_PREFIX
 
     sources = _sources(args)
     runs, out = Path(args.data) / "runs", Path(args.data) / "out"
@@ -123,6 +124,8 @@ def cmd_validate(args) -> None:
         "converged": fits["converged"].mean(), "iterations": fits["iterations"].median(),
         "exact": match.get("exact", 0), "nearest": match.get("nearest", 0), "overflow": match.get("overflow", 0),
         "parcels_with_units": int((cap["units"] > 0).sum()), "fallback": int(cap["fallback"].sum()),
+        "standin_units": int(cap.loc[cap["parcel_id"].str.startswith(STANDIN_PREFIX), "units"].sum()),
+        "units": int(cap["units"].sum()),
         "gq_synthetic": float((persons["household_id"] < 0).sum()),
         "gq_published": float(city.get(("living_quarters", "group_quarters"), float("nan"))),
     }

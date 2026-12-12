@@ -203,6 +203,17 @@ def holdout_blocks(inputs: Inputs, fraction: float, seed: int) -> frozenset[str]
 
 # ---------------------------------------------------------------------- run
 
+def perturb_targets(t: np.ndarray, s: np.ndarray, exact: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """One replicate's targets (areas × cells). SDR replicates have half the target's SE
+    each; perturbing targets this way carries ACS sampling error into the replicate
+    spread (4/80 · Σ = variance). Exact cells are controls (population totals), so they
+    stay fixed. An area the ACS publishes as empty (every cell 0, such as open water)
+    stays empty: noise there would only add households where there may be no parcel."""
+    noise = rng.normal(0, np.where(exact, 0.0, s / 2))
+    empty = (t == 0).all(axis=1, keepdims=True)
+    return np.clip(np.where(empty, 0.0, t + noise), 0, None)
+
+
 def run(inputs: Inputs, spec: Run) -> Placed:
     # Two streams. Targets: only replicate runs perturb them. Placement: shared by main,
     # replicate and validation runs (common random numbers), so replicate differences
@@ -219,10 +230,7 @@ def run(inputs: Inputs, spec: Run) -> Placed:
         t = frame.loc[ids].to_numpy(float)[:, rows]
         s = se_frame.loc[ids].to_numpy(float)[:, rows]
         if spec.kind == "replicate":
-            # SDR replicates have half the target's SE each; perturbing targets this way
-            # carries ACS sampling error into the replicate spread (4/80 · Σ = variance).
-            # Exact cells are controls (population totals), so they stay fixed.
-            t = np.clip(t + rng_targets.normal(0, np.where(exact, 0.0, s / 2)), 0, None)
+            t = perturb_targets(t, s, exact, rng_targets)
         return t, np.where(exact, 0.0, s)
 
     # Fit tract by tract (a block group alone when its tract is not wholly in the study

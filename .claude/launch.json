@@ -6,8 +6,6 @@
       "runtimeExecutable": "uv",
       "runtimeArgs": [
         "run",
-        "--directory",
-        "/Users/mubinmodi/maine-synthpop",
         "synthpop",
         "serve",
         "--port",
@@ -20,8 +18,6 @@
       "runtimeExecutable": "uv",
       "runtimeArgs": [
         "run",
-        "--directory",
-        "/Users/mubinmodi/maine-synthpop",
         "synthpop",
         "--study-area",
         "config/study_area_cumberland.yaml",
