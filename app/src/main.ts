@@ -11,7 +11,9 @@ import { levelForZoom, levelLabel, zoomForLevel } from "./levels";
 import { divergingBreaks, fmt, renderLegend, renderLevel, setAreaName } from "./mapLayer";
 import { showDetail } from "./panel";
 import { peopleLayers, peopleTooltip } from "./peopleLayers";
-import { mountPeopleControls, mountPeopleHere, renderPeopleLegend } from "./peoplePanels";
+import { mountPeopleControls, mountPeopleHere, peopleZoomHint, renderPeopleLegend } from "./peoplePanels";
+import { initShell } from "./shell";
+import { HEIGHT_LABELS, heightLayer, newUiState, normalizeView, pruneFilters } from "./ui";
 import { MIN_ZOOM, PeopleView, type PeopleState } from "./peopleView";
 import { Population } from "./population";
 import { HouseholdCard } from "./householdCard";
@@ -40,6 +42,7 @@ function boundingBoxes(fc: GeoJSON.FeatureCollection): Map<string, number[]> {
   return out;
 }
 
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const BASEMAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
 
 async function start() {
@@ -49,16 +52,20 @@ async function start() {
   const perArea = area.level !== "city";           // a county loads its people a few tracts at a time
   let tracts: string[] = [];
   setAreaName(area.short_name);
+  document.getElementById("area-name")!.textContent = area.short_name;
   document.title = `${area.short_name} Synthetic Population · Map`;
 
   const state: State = {
     variable: "population", category: "total", measure: "estimate", scheme: "green_blue", height: "population",
     filters: [], confidence: "flag", extruded: true,
   };
+  // The sidebar's own state (tab, open sections, search text): kept across remountControls().
+  const ui = newUiState();
   let selected: string | null = null;
   let current = { level: "", color: null as LayerValues | null };
   // While a data point is being edited, the map colours by its live preview.
-  let editing: { model: RiskModel; editor: ReturnType<typeof openEditor> } | null = null;
+  let editing: { model: RiskModel; editor: ReturnType<typeof openEditor>; saved: boolean } | null = null;
+  let loading = false;
 
   const map = new maplibregl.Map({
     container: "map", style: BASEMAP, center: [-70.27, 43.665], zoom: 12, pitch: 45, bearing: -15,
@@ -72,17 +79,16 @@ async function start() {
     map.fitBounds([[w, s], [e, n]], { padding: 40, pitch: 45, bearing: -15, duration: 0 });
   }
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
-  // 3D on/off: extrudes areas (parcels as buildings) or lays them flat. Kept in step with
-  // the sidebar's "3D buildings and areas" checkbox.
+  // 3D on/off: extrudes areas (parcels as buildings) or lays them flat. The only 3D switch:
+  // state.extruded is the single source of truth; Height by (in Map style) is kept while flat.
   const toggle3d = document.createElement("button");
   toggle3d.type = "button";
   toggle3d.className = "toggle-3d";
   toggle3d.textContent = "3D";
+  toggle3d.setAttribute("aria-label", "3D buildings and areas");
   const sync3d = () => {
     toggle3d.setAttribute("aria-pressed", String(state.extruded));
-    toggle3d.title = state.extruded ? "Turn 3D buildings off" : "Turn 3D buildings on";
-    const box = document.getElementById("extruded") as HTMLInputElement | null;
-    if (box) box.checked = state.extruded;
+    toggle3d.title = state.extruded ? "3D on: turn off to lay areas flat" : "3D off: turn on to raise areas by height";
   };
   toggle3d.onclick = () => { state.extruded = !state.extruded; sync3d(); refresh(); };
   map.addControl({
@@ -115,7 +121,8 @@ async function start() {
   const status = document.getElementById("status")!;
   const legend = document.getElementById("legend")!;
   const panel = document.getElementById("panel")!;
-  let seq = 0;
+  const controlsBody = document.getElementById("controls-body")!;
+  let seq = 0, detailSeq = 0;
   let cityRate: number | null = null;
 
   // People: every synthetic household as a circle on its parcel; clicking one shows its
@@ -127,6 +134,7 @@ async function start() {
   const peopleSection = document.createElement("section");
   peopleSection.className = "people";
   const peopleLegend = document.getElementById("people-legend")!;
+  let peopleError = "";
   let areaArgs: Parameters<typeof renderLevel> | null = null;
   let areaLayer: ReturnType<typeof renderLevel> | null = null;
   let areaFaded = false;
@@ -144,7 +152,18 @@ async function start() {
   });
   // The household card: the open household's people.
   const card = new HouseholdCard(document.getElementById("household-card")!, (id) => openDetail("parcel", id));
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") view?.close(); });
+  const cardEl = document.getElementById("household-card")!, tableEl = document.getElementById("person-table")!;
+  // Escape closes the topmost surface only: the household card, then the person table, then the panel
+  // (the editor asks before discarding unsaved changes).
+  const shell = initShell({
+    controls: document.getElementById("controls")!, panel, mapEl: document.getElementById("map")!,
+    surfaces: [
+      { el: cardEl, open: () => !cardEl.hidden, dismiss: () => view?.close() },
+      { el: tableEl, open: () => !tableEl.hidden, dismiss: () => personTable.hide() },
+      { el: panel, open: () => !panel.hidden && !document.body.classList.contains("panel-aside"),
+        dismiss: () => panel.querySelector<HTMLButtonElement>(".panel-head .close")?.click() },
+    ],
+  });
 
   /** When a household opens, zoom in until its circle is big enough to show its people
    * (and recentre on it after a pick from the person table). */
@@ -186,19 +205,23 @@ async function start() {
     const pl = view ? peopleLayers(view, map.getZoom()) : [];
     overlay.setProps({ layers: [areaLayer, ...pl].filter(Boolean) });
     if (view) renderPeopleLegend(peopleLegend, view, map.getZoom());
+    else peopleLegend.hidden = true;
+    peopleZoomHint(peopleSection, view, map.getZoom());
     card.render(view, peopleOn());
     personTable.refresh();
   }
 
+  /** The People tab: its section is built once and reattached to the tab's slot after every remount. */
   function mountPeople() {
-    const controls = document.getElementById("controls")!;
-    const after = controls.querySelector(".datapoints") ?? controls.querySelector(".search");
-    after?.after(peopleSection);
+    const slot = document.getElementById("people-slot");
+    if (slot && peopleSection.parentElement !== slot) slot.append(peopleSection);
     const scope = !perArea ? undefined
       : view ? `in the ${tracts.length} tract${tracts.length === 1 ? "" : "s"} on screen`
       : "Zoom in to blocks to load the synthetic households there.";
+    if (peopleError) { peopleSection.innerHTML = `<p class="hint" role="status">People are unavailable: ${esc(peopleError)}</p>`; return; }
     mountPeopleControls(peopleSection, view, draw, () => view && personTable.show(view),
-      player ? () => { pstate.show = true; pstate.anyZoom = true; player!.show(); draw(); } : undefined, scope);
+      player ? () => { pstate.show = true; pstate.anyZoom = true; player!.show(); draw(); } : undefined, scope, ui.open);
+    peopleZoomHint(peopleSection, view, map.getZoom());
   }
 
   /** Colour people by a data point and drop filters on ones that no longer exist. */
@@ -215,9 +238,10 @@ async function start() {
   async function refresh() {
     const my = ++seq;
     const level = levelForZoom(schema.levels, map.getZoom()).id;
-    status.textContent = `Loading ${levelLabel(schema.levels, level).toLowerCase()}s…`;
-    const heightVar = state.height === "color" ? state.variable : state.height;
-    const heightCat = state.height === "color" ? state.category : "total";
+    loading = true;
+    syncExport();
+    status.textContent = `Loading ${plural(level)}…`;
+    const height = heightLayer(state);
     const measure = editing ? "share" : state.measure;     // a draft data point is shown as its rate
     const vsCity = state.scheme === "vs_city" && measure === "share";
     const colorReq = editing
@@ -226,9 +250,13 @@ async function start() {
     const [geometry, color, extrude, city] = await Promise.all([
       getGeometry(level),
       colorReq,
-      state.height === "none" ? Promise.resolve(null) : getLayer(level, heightVar, heightCat, "estimate", []),
+      height ? getLayer(level, height.variable, height.category, "estimate", []) : Promise.resolve(null),
       vsCity && !editing ? getLayer(area.level, state.variable, state.category, "share", []) : Promise.resolve(null),
-    ]).catch((e) => { editing?.editor.showError(e.message); status.textContent = e.message; throw e; });
+    ]).catch((e) => {
+      if (my === seq) { loading = false; syncExport(); status.textContent = `Could not load ${plural(level)}: ${e.message}`; }
+      editing?.editor.showError(e.message);
+      throw e;
+    });
     if (vsCity && editing) {            // compare with the Portland-wide rate of the draft
       const p = color as Awaited<ReturnType<typeof previewDatapoint>>;
       cityRate = p.city.share;
@@ -257,35 +285,66 @@ async function start() {
       ? `${editing.model.label} (draft) ${measure === "share" ? "(rate)" : "(expected cases)"}`
       : `${v.label}${v.kind === "total" || v.kind === "datapoint" ? "" : " · " + v.categories.find((c) => c.id === state.category)?.label}` +
         (state.measure === "share" ? (v.kind === "datapoint" ? " (rate)" : " (share)") : v.kind === "datapoint" ? " (expected cases)" : " (count)");
-    const heightLabel = state.height === "none" || !state.extruded ? null
-      : state.height === "color" ? "selected category" : { population: "people", households: "households", housing_units: "housing units" }[state.height];
-    renderLegend(legend, title, color as LayerValues, state.confidence, heightLabel, scheme, breaks, reference);
+    const heightLabel = height ? (state.height === "color" ? "selected category" : HEIGHT_LABELS[state.height]) : null;
+    const per = levelLabel(schema.levels, level).toLowerCase();
+    const unit = editing || v.kind === "datapoint" ? (measure === "share" ? "share of people counted by the model" : `expected cases per ${per}`)
+      : measure === "share" ? `share of ${v.unit === "household" ? "households" : "people"}${v.universe ? ` (${v.universe})` : ""}`
+      : `${v.kind === "total" ? v.label.toLowerCase() : v.unit === "household" ? "households" : "people"} per ${per}`;
+    renderLegend(legend, title, color as LayerValues, state.confidence, heightLabel, scheme, breaks, reference, unit);
     const n = Object.keys(color.values).length;
-    status.textContent = `${levelLabel(schema.levels, level)} level · ${n.toLocaleString()} areas` +
-      (color.filtered_count !== null ? ` · ${color.filtered_count.toLocaleString()} match filters` : "") +
-      ` · zoom ${map.getZoom().toFixed(1)}`;
+    status.textContent = `${levelLabel(schema.levels, level)}s · ${n.toLocaleString()} area${n === 1 ? "" : "s"}` +
+      (color.filtered_count !== null ? ` · ${color.filtered_count.toLocaleString()} match${color.filtered_count === 1 ? "es" : ""} the filters` : "");
+    loading = false;
+    syncExport();
+  }
+
+  /** "Block groups", for status lines. */
+  const plural = (level: string) => `${levelLabel(schema.levels, level).toLowerCase()}s`;
+  /** The Export section says which level and filters a download covers, and waits while a level loads. */
+  function syncExport() {
+    const scope = document.getElementById("export-scope");
+    if (!scope) return;
+    const f = state.filters.length;
+    scope.textContent = loading || !current.level ? "Loading the current level…"
+      : `${levelLabel(schema.levels, current.level)}s on the map, ${f ? `${f} area filter${f === 1 ? "" : "s"} applied` : "no filters"}.`;
+    for (const id of ["csv", "geojson"]) (document.getElementById(id) as HTMLButtonElement | null)?.toggleAttribute("disabled", loading || !current.level);
   }
 
   async function openDetail(level: string, id: string) {
+    const mine = ++detailSeq;                        // a newer click wins over a slower response
     selected = id;
     const draft = editing?.model ?? null;
-    const d = draft ? await previewDetail(level, id, draft) : await getDetail(level, id);
-    showDetail(panel, d, schema, () => {
+    const wasEditing = editing;
+    let d: Awaited<ReturnType<typeof getDetail>>;
+    try {
+      d = draft ? await previewDetail(level, id, draft) : await getDetail(level, id);
+    } catch (e) {
+      if (mine === detailSeq) status.textContent = `Could not load this area: ${(e as Error).message}`;
+      return;
+    }
+    if (mine !== detailSeq) return;
+    const slot = showDetail(panel, d, schema, () => {
       selected = null;
       pstate.focus = null;
-      if (draft) startEditing(draft, isSavedId(draft.id)); else { panel.hidden = true; refresh(); }
+      if (draft && wasEditing) startEditing(wasEditing.model, wasEditing.saved, wasEditing.editor.dirty());
+      else { panel.hidden = true; refresh(); }
     }, draft ? "Back to editor" : undefined);
+    panel.querySelector<HTMLElement>("#panel-title")?.focus({ preventScroll: true });
     if (perArea && level !== area.level && level !== "county" && level !== "state") {
       // Load the clicked area's tract (with the tracts on screen) before counting its people.
       const tract = level === "parcel" ? String(d.area.tract ?? "") : id.slice(0, 11);
-      if (tract) await loadTracts([tract, ...(await tractsOnScreen()).filter((t) => t !== tract)]).catch(() => {});
+      if (tract) {
+        slot.innerHTML = `<p class="hint" role="status">Loading the people here…</p>`;
+        await loadTracts([tract, ...(await tractsOnScreen()).filter((t) => t !== tract)]).catch(() => {});
+        if (mine !== detailSeq || !slot.isConnected) return;   // another area opened meanwhile
+        slot.innerHTML = "";
+      }
     }
     if (view && level !== area.level && level !== "county" && level !== "state") {
       // The clicked area's own people: summary, table and CSV; people elsewhere fade on the map.
       const focus = { level, id };
       pstate.focus = focus;
-      const here = document.createElement("section");
-      panel.querySelector("p.hint")?.after(here);
+      const here = slot;
       const show = () => map.flyTo({ center: [d.area.lon, d.area.lat], zoom: Math.max(map.getZoom(), PEOPLE_ZOOM[level] ?? MIN_ZOOM), speed: 1.4 });
       mountPeopleHere(here, view.pop, focus, show);
       // Clicking a structure while zoomed out goes straight to its people.
@@ -296,7 +355,7 @@ async function start() {
 
   const isSavedId = (id: string) => schema.variables.some((v) => v.kind === "datapoint" && v.id === id);
 
-  function startEditing(model: RiskModel, saved: boolean) {
+  function startEditing(model: RiskModel, saved: boolean, dirty = false) {
     // While a slider moves, keep one preview in flight; when it lands, send the latest model.
     let inFlight = false, again = false;
     const preview = () => {
@@ -315,6 +374,7 @@ async function start() {
       onSave: async (m) => {
         await saveDatapoint(m);
         schema = await getSchema();
+        state.filters = pruneFilters(state.filters, schema);
         editing = null;
         panel.hidden = true;
         Object.assign(state, { variable: m.id, category: "yes", measure: "share" });
@@ -331,8 +391,8 @@ async function start() {
         if (saved) for (const f of pstate.filters) if (f.by === draft) f.by = `dp:${model.id}`;
         editing = null; panel.hidden = true; view?.pop.setDraft(null); syncPeople(); refresh();
       },
-    });
-    editing = { model, editor };
+    }, dirty);
+    editing = { model, editor, saved };
     view?.pop.setDraft(model);
     // While a saved data point is edited, filters on it follow the draft, so sliders change who shows.
     const draft = view?.pop.draftId();
@@ -341,38 +401,49 @@ async function start() {
     refresh();
   }
 
-  const blank = (): RiskModel => ({ id: "new_data_point", label: "New data point", baseline: 0.1, odds_ratios: {}, universe: {}, description: "", source: "" });
+  const blank = (): RiskModel => ({ id: "new_model", label: "New model", baseline: 0.1, odds_ratios: {}, universe: {}, description: "", source: "" });
+  /** Opening another model replaces the editor's draft: ask first if it has unsaved changes. */
+  const mayReplaceDraft = () => !editing || editing.editor.confirmDiscard();
 
   const handlers = {
     onChange: () => { sync3d(); refresh(); },
     onNewDatapoint: (preset: RiskModel | null) => {
+      if (!mayReplaceDraft()) return;
       const m = preset ? { ...JSON.parse(JSON.stringify(preset)) } : blank();
       if (isSavedId(m.id)) m.id = `${m.id}_2`;
       startEditing(m, false);
     },
     onEditDatapoint: (id: string) => {
       const v = schema.variables.find((x) => x.id === id && x.kind === "datapoint");
-      if (v?.model) startEditing(v.model, true);
+      if (v?.model && mayReplaceDraft()) startEditing(v.model, true);
     },
     onDeleteDatapoint: async (id: string) => {
       const v = schema.variables.find((x) => x.id === id);
-      if (!window.confirm(`Remove the data point "${v?.label ?? id}"? It is deleted from config/datapoints.yaml.`)) return;
-      await deleteDatapoint(id);
+      if (!window.confirm(`Delete the health model "${v?.label ?? id}" for everyone using this map? It is removed from the shared model list (config/datapoints.yaml) and cannot be undone here.`)) return;
+      try { await deleteDatapoint(id); } catch (e) { window.alert(`Could not delete: ${(e as Error).message}`); return; }
       schema = await getSchema();
       view?.pop.setSchema(schema);
       if (state.variable === id) Object.assign(state, { variable: "population", category: "total", measure: "estimate" });
+      // Filters on the deleted model go; every other area filter stays.
+      state.filters = pruneFilters(state.filters, schema);
+      normalizeView(state, schema);
       remountControls();
       syncPeople();
       refresh();
     },
     onSearchPick: (hit: { lon: number; lat: number; level: string; area_id: string }) => {
+      shell.closeSheet();
       map.flyTo({ center: [hit.lon, hit.lat], zoom: zoomForLevel(schema.levels, hit.level), speed: 1.6 });
       if (["county", "state"].includes(hit.level)) return;
       map.once("moveend", () => openDetail(hit.level, hit.area_id));
     },
-    onExport: (format: "csv" | "geojson") => { window.location.href = exportUrl(current.level, format, state.filters); },
+    // Never export a level that is being replaced: the buttons are disabled while one loads.
+    onExport: (format: "csv" | "geojson") => {
+      if (loading || !current.level) return;
+      window.location.href = exportUrl(current.level, format, state.filters);
+    },
   };
-  const remountControls = () => { mountControls(document.getElementById("controls")!, schema, state, handlers); mountPeople(); };
+  const remountControls = () => { mountControls(controlsBody, schema, state, ui, handlers); mountPeople(); syncExport(); };
   remountControls();
   sync3d();
   /** The first people loaded: build the view and the simulation player. */
@@ -446,7 +517,7 @@ async function start() {
     });
   } else {
     getPeople().then(adopt)
-      .catch((e) => { peopleSection.innerHTML = `<h2>People</h2><p class="hint">People are unavailable: ${e.message}</p>`; });
+      .catch((e) => { peopleError = e.message; mountPeople(); });
   }
 
   let lastLevel = "";
@@ -455,10 +526,7 @@ async function start() {
   map.on("zoomend", () => {
     const level = levelForZoom(schema.levels, map.getZoom()).id;
     if (level !== lastLevel) { lastLevel = level; refresh(); }
-    else {
-      status.textContent = status.textContent!.replace(/zoom [\d.]+/, `zoom ${map.getZoom().toFixed(1)}`);
-      draw();
-    }
+    else draw();
   });
 }
 

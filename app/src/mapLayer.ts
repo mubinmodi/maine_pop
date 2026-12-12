@@ -178,36 +178,55 @@ export const fmt = (v: number, measure: string) =>
 
 const pts = (v: number) => `${(Math.abs(v) * 100).toFixed(Math.abs(v) < 0.1 ? 1 : 0)} pts`;
 
+const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const swatch = (c: RGB) => `background:rgb(${c.join(",")})`;
+let rangesOpen = false;
+/** Tick labels placed at fractions 0–1 along the scale (the class edges or knots). */
+const ticks = (labels: [number, string][], cls = "") => `<div class="ticks ${cls}">${labels.map(([at, t]) =>
+  `<span class="${at <= 0 ? "t0" : at >= 1 ? "tn" : ""}" style="left:${(at * 100).toFixed(2)}%">${escHtml(t)}</span>`).join("")}</div>`;          // the legend's "All ranges" list stays open across redraws
+
+/** The area legend: one compact block on the map. Discrete schemes show a row of swatches with
+ * the real class breaks under their edges; the comparison scheme is centred on the reference;
+ * the spectrum is a continuous gradient. "All ranges" lists every class as text. */
 export function renderLegend(el: HTMLElement, title: string, color: LayerValues, mode: ConfidenceMode,
-                             extrudeLabel: string | null, scheme: Scheme, breaks: number[], reference: number | null) {
+                             extrudeLabel: string | null, scheme: Scheme, breaks: number[], reference: number | null,
+                             subtitle = "") {
   const colors = SCHEMES[scheme].colors;
-  let rows: string;
+  let scale: string, ranges: string[];
   if (SCHEMES[scheme].continuous) {
     // Tick labels sit at the quantile knots the colours are stretched over.
     const knots = [0, ...breaks, color.max];
-    rows = `<li class="gradient-row"><span class="gradient" style="background:${gradientCss(colors)}"></span></li>
-      <li class="gradient-ticks">${knots.map((k) => `<span>${fmt(k, color.measure)}</span>`).join("")}</li>`;
+    scale = `<div class="scale gradient" style="background:${gradientCss(colors)}"></div>
+      ${ticks(knots.map((k, i) => [i / (knots.length - 1), fmt(k, color.measure)]))}`;
+    ranges = knots.slice(1).map((k, i) => `${fmt(knots[i], color.measure)} – ${fmt(k, color.measure)}`);
   } else if (scheme === "vs_city" && reference !== null) {
     const [a, b] = [breaks[0], breaks[1]];
-    const labels = [`${pts(a)}+ below ${AREA}`, `${pts(b)}–${pts(a)} below`, `within ${pts(b)} of ${AREA} (${fmt(reference, "share")})`,
-                    `${pts(b)}–${pts(a)} above`, `${pts(a)}+ above ${AREA}`];
-    rows = colors.map((c, i) => `<li><i style="background:rgb(${c.join(",")})"></i>${labels[i]}</li>`).join("");
+    scale = `<div class="scale swatches-row">${colors.map((c) => `<i style="${swatch(c)}"></i>`).join("")}</div>
+      ${ticks([[0.2, `−${pts(a)}`], [0.4, `−${pts(b)}`], [0.6, `+${pts(b)}`], [0.8, `+${pts(a)}`]])}
+      <div class="ref-line"><span>← below</span><b>${escHtml(AREA)}: ${fmt(reference, "share")}</b><span>above →</span></div>`;
+    ranges = [`${pts(a)} or more below ${AREA}`, `${pts(b)}–${pts(a)} below`, `within ${pts(b)} of ${AREA} (${fmt(reference, "share")})`,
+              `${pts(b)}–${pts(a)} above`, `${pts(a)} or more above ${AREA}`];
   } else {
-    const edges = [0, ...breaks, color.max];
-    rows = colors.map((c, i) => {
-      if (i > breaks.length) return "";
-      const lo = fmt(edges[i], color.measure);
-      const hi = fmt(edges[i + 1] ?? color.max, color.measure);
-      return `<li><i style="background:rgb(${c.join(",")})"></i>${i === 0 ? "up to " + hi : lo + " – " + hi}</li>`;
-    }).join("");
+    const n = Math.min(colors.length, breaks.length + 1);
+    const edges = [0, ...breaks.slice(0, n - 1), color.max];
+    scale = `<div class="scale swatches-row">${colors.slice(0, n).map((c) => `<i style="${swatch(c)}"></i>`).join("")}</div>
+      ${ticks(edges.map((k, i) => [i / n, fmt(k, color.measure)]))}`;
+    ranges = colors.slice(0, n).map((_, i) => i === 0 ? `up to ${fmt(edges[1], color.measure)}` : `${fmt(edges[i], color.measure)} – ${fmt(edges[i + 1], color.measure)}`);
   }
+  const rangeColors = SCHEMES[scheme].continuous ? ranges.map((_, i) => interpolate(colors, (i + 0.5) / ranges.length)) : colors;
+  const keys = [
+    `<li><i style="${swatch(NO_DATA)}"></i>None or no data</li>`,
+    color.filtered_count !== null ? `<li><i style="background:rgba(${FILTERED_OUT.join(",")},.5)"></i>Doesn't match filters</li>` : "",
+    mode === "flag" ? `<li><i class="faded"></i>Low confidence (faded)</li>` : mode === "hide" ? `<li><i class="hidden-key"></i>Low confidence hidden</li>` : "",
+    extrudeLabel ? `<li class="height-key"><svg width="14" height="12" aria-hidden="true"><rect x="1" y="5" width="4" height="7"/><rect x="8" y="1" width="4" height="11"/></svg>Height: ${escHtml(extrudeLabel)}</li>` : "",
+  ].join("");
   el.innerHTML = `
-    <div class="legend-title">${title}</div>
-    <ul class="ramp">${rows}
-      <li><i style="background:rgb(${NO_DATA.join(",")})"></i>None or no data</li>
-      ${color.filtered_count !== null ? `<li><i style="background:rgba(${FILTERED_OUT.join(",")},.5)"></i>Doesn't match filters</li>` : ""}
-      ${mode === "flag" ? `<li><i class="faded"></i>Low confidence (faded)</li>` : ""}
-    </ul>
-    ${extrudeLabel ? `<div class="legend-note">Height: ${extrudeLabel}</div>` : ""}
-    <div class="legend-note">Synthetic estimates</div>`;
+    <div class="legend-title">${escHtml(title)}</div>
+    ${subtitle ? `<div class="legend-sub">${escHtml(subtitle)}</div>` : ""}
+    ${scale}
+    <ul class="keys">${keys}</ul>
+    <details class="legend-ranges" ${rangesOpen ? "open" : ""}><summary>All ranges</summary>
+      <ul class="ramp">${ranges.map((r, i) => `<li><i style="${swatch(rangeColors[i] ?? colors[colors.length - 1])}"></i>${escHtml(r)}</li>`).join("")}</ul>
+    </details>`;
+  el.querySelector("details")!.addEventListener("toggle", (e) => { rangesOpen = (e.target as HTMLDetailsElement).open; });
 }

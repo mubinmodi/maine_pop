@@ -1,6 +1,8 @@
-// The data-point editor: a risk model with live sliders. Every change calls onChange;
-// the map and the result charts redraw from the preview it returns.
+// The health-model editor (a "data point" in the API): a risk model with live sliders.
+// Every change calls onChange; the map and the result charts redraw from the preview it
+// returns. Closing with unsaved changes asks first, so a draft is never dropped silently.
 import { areaOf, type Preview, type RiskModel, type Schema } from "./api";
+import { icon } from "./icons";
 
 const Z = 1.645;
 const OR_MIN = 0.1, OR_MAX = 20;           // odds-ratio slider range, on a log scale
@@ -22,12 +24,13 @@ export type EditorHandlers = {
   onClose: () => void;
 };
 
-export function openEditor(el: HTMLElement, schema: Schema, initial: RiskModel, isSaved: boolean, h: EditorHandlers) {
+export function openEditor(el: HTMLElement, schema: Schema, initial: RiskModel, isSaved: boolean, h: EditorHandlers, startDirty = false) {
   const model: RiskModel = JSON.parse(JSON.stringify(initial));
   const factors = schema.datapoints.factors;
   const ages = factors.find((f) => f.id === "age_group")?.categories ?? [];
   const lq = factors.find((f) => f.id === "living_quarters");
   let idEdited = isSaved;
+  let dirty = startDirty;            // changed since it was opened (or saved)
   const calibration = initial.calibrate ?? "";     // kept, so the checkbox can turn it back on
 
   const minAge = () => {
@@ -58,12 +61,14 @@ export function openEditor(el: HTMLElement, schema: Schema, initial: RiskModel, 
   };
 
   el.innerHTML = `
-    <header>
-      <button class="close" aria-label="Close editor">×</button>
-      <div class="kicker">Data point · risk model · <span id="dp-state">${isSaved ? "saved" : "not saved"}</span></div>
-      <input id="dp-label" class="title-input" value="${esc(model.label)}" aria-label="Name" />
-      <div class="row small"><label for="dp-id">ID</label><input id="dp-id" value="${esc(model.id)}" ${isSaved ? "disabled" : ""} /></div>
+    <header class="panel-head">
+      <div class="panel-title">
+        <div class="kicker">Health model · <span id="dp-state">${isSaved && !dirty ? "saved" : "unsaved changes"}</span></div>
+        <input id="dp-label" class="title-input" value="${esc(model.label)}" aria-label="Model name" />
+      </div>
+      <button type="button" class="close icon-btn" aria-label="Close editor">${icon("close")}</button>
     </header>
+    <div class="row small"><label for="dp-id">ID</label><input id="dp-id" value="${esc(model.id)}" ${isSaved ? "disabled" : ""} /></div>
     <section class="dp-result" id="dp-result"><p class="hint">Calculating…</p></section>
     <section>
       <h3>Who is counted</h3>
@@ -98,22 +103,26 @@ export function openEditor(el: HTMLElement, schema: Schema, initial: RiskModel, 
       <input id="dp-src" placeholder="Source (paper, survey, year)" value="${esc(model.source)}" />
     </section>
     <footer class="dp-footer">
-      <button id="dp-save">${isSaved ? "Save changes" : "Save as variable"}</button>
-      <button id="dp-close" class="ghost">Close</button>
-      <span id="dp-msg" class="hint"></span>
+      <div class="row">
+        <button type="button" id="dp-save" class="btn">${isSaved ? "Save changes" : "Save model"}</button>
+        <button type="button" id="dp-close" class="btn ghost">Close</button>
+      </div>
+      <p class="hint">${isSaved ? "Saving updates this shared model for everyone using the map." : "Saving adds this model to the shared list for everyone using the map."} Click any area to check it; you can come back here.</p>
+      <p id="dp-msg" class="hint" role="status"></p>
     </footer>`;
   el.hidden = false;
 
   const $ = <T extends HTMLElement>(sel: string) => el.querySelector<T>(sel)!;
   // No debounce: the caller keeps one preview in flight and sends the latest model when it lands.
   const changed = () => {
-    $("#dp-state").textContent = "not saved";
+    dirty = true;
+    $("#dp-state").textContent = "unsaved changes";
     $("#dp-ref").textContent = `Reference person: ${referenceText()}.`;
     h.onChange(JSON.parse(JSON.stringify(model)));
   };
 
   $<HTMLInputElement>("#dp-label").oninput = (e) => {
-    model.label = (e.target as HTMLInputElement).value || "Untitled data point";
+    model.label = (e.target as HTMLInputElement).value || "Untitled model";
     if (!idEdited) { model.id = slug(model.label); $<HTMLInputElement>("#dp-id").value = model.id; }
     changed();
   };
@@ -166,21 +175,28 @@ export function openEditor(el: HTMLElement, schema: Schema, initial: RiskModel, 
       changed();
     };
   });
-  $<HTMLTextAreaElement>("#dp-desc").oninput = (e) => { model.description = (e.target as HTMLTextAreaElement).value; };
-  $<HTMLInputElement>("#dp-src").oninput = (e) => { model.source = (e.target as HTMLInputElement).value; };
+  $<HTMLTextAreaElement>("#dp-desc").oninput = (e) => { model.description = (e.target as HTMLTextAreaElement).value; dirty = true; };
+  $<HTMLInputElement>("#dp-src").oninput = (e) => { model.source = (e.target as HTMLInputElement).value; dirty = true; };
   $("#dp-save").onclick = async () => {
     $("#dp-msg").textContent = "Saving…";
     try {
       await h.onSave(JSON.parse(JSON.stringify(model)));
+      dirty = false;
     } catch (err) {
       $("#dp-msg").textContent = (err as Error).message;
+      $<HTMLElement>("#dp-msg").classList.add("error");
     }
   };
-  $(".close").onclick = h.onClose;
-  $("#dp-close").onclick = h.onClose;
+  const close = () => { if (confirmDiscard()) h.onClose(); };
+  const confirmDiscard = () => !dirty || window.confirm(`Discard unsaved changes to "${model.label}"?`);
+  $(".close").onclick = close;
+  $("#dp-close").onclick = close;
 
   return {
     model: () => JSON.parse(JSON.stringify(model)) as RiskModel,
+    /** Unsaved edits exist: ask before anything replaces the editor's draft. */
+    dirty: () => dirty,
+    confirmDiscard,
     // The panel may be showing an area's detail instead of the editor: then skip.
     showResult(p: Preview) {
       const box = el.querySelector<HTMLElement>("#dp-result");

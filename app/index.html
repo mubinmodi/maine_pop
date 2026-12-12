@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Portland Synthetic Population</title>
-  <meta name="description" content="A 3D map of Portland, Maine's synthetic population, with live risk models for health measures." />
+  <meta name="description" content="A 3D map of Portland, Maine's synthetic population, with live health models. Every value is a synthetic estimate, not a record of real residents." />
   <link rel="stylesheet" href="/src/landing.css" />
 </head>
 <body>
@@ -12,35 +12,43 @@
     <header class="hero">
       <p class="eyebrow">Portland, Maine</p>
       <h1>Portland synthetic population</h1>
-      <p class="lede">A 3D map of about 68,700 synthetic people placed on Portland's 17,000 parcels, built from public Census and State of Maine data. You can attach a health measure, such as Alzheimer's, to every person and watch the map change as you adjust the model.</p>
+      <p class="lede">A 3D map of about 68,700 synthetic people placed on Portland's 17,000 parcels, built from public Census and State of Maine data. Search a place, color neighborhoods by who lives there, and try a health model.</p>
       <div class="actions">
-        <a class="button" href="/map/">Open the map</a>
-        <a class="button ghost" href="https://github.com/mubinmodi/maine_pop">Code and method on GitHub</a>
+        <a class="button" href="/map/">Explore map</a>
+        <a class="button ghost" href="#guide">How to read it</a>
+        <a class="button ghost" href="https://github.com/mubinmodi/maine_pop">Method and code on GitHub</a>
       </div>
+      <p class="statement" role="note"><strong>Synthetic data.</strong> Every value is a modelled estimate of how people are likely distributed. Nobody on the map is a real resident.</p>
       <div class="ramp" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     </header>
 
-    <section aria-labelledby="use">
-      <h2 id="use">How to use it</h2>
+    <section id="guide" aria-labelledby="guide-title">
+      <h2 id="guide-title">Guide</h2>
       <ol class="steps">
         <li>
           <b>Zoom to change the level.</b>
           <span class="levels">City → 20 tracts → 61 block groups → 811 blocks → 17,019 parcels</span>
         </li>
         <li>
-          <b>Click any area</b> to see its households and people: age and sex, race, education, and how it compares with the block group, county and state.
+          <b>Search</b> an address, block group or tract from the box at the top of the sidebar, then use the arrow keys or click a result to fly there.
         </li>
         <li>
-          <b>Use the left panel</b> to colour the map by a variable, filter areas, search an address, or export CSV or GeoJSON.
+          <b>Click any area</b> to see its people and households, health estimates, age and sex, race, education, and how it compares with the block group, city, county and state. <i>People in one simulation</i> shows one run's synthetic people, with a table and CSV.
         </li>
         <li>
-          <b>Try a data point.</b> Under <i>Data points</i>, pick the Alzheimer's preset or click <i>New data point</i>, then drag the sliders:
+          <b>Areas tab.</b> <i>Color areas by</i> a variable, as a Count or a Share. <i>Area filters</i>, <i>Confidence</i>, <i>Map style and height</i> and <i>Export areas</i> (CSV or GeoJSON, with your filters) open when you need them. The <i>3D</i> button on the map raises or flattens areas.
+        </li>
+        <li>
+          <b>People tab.</b> Show the synthetic households as circles (from block zoom), color them, filter people, open the person table, or play all simulation runs.
+        </li>
+        <li>
+          <b>Health models tab.</b> Pick a saved model to color the map, or start from a preset such as Alzheimer's or choose <i>New model</i>, then drag the sliders:
           <ul>
             <li><i>Who is counted</i> sets the ages and living situations included.</li>
             <li><i>Baseline</i> is the rate for a reference person.</li>
             <li><i>Odds ratios</i> raise or lower risk for each group; ×1 means no change.</li>
           </ul>
-          The map updates as you drag. <i>Save as variable</i> keeps the model for everyone using the site.
+          The map updates as you drag, and you can click areas to check the result before going back to the editor. Saving changes the shared model for everyone using the site.
         </li>
       </ol>
     </section>
@@ -48,16 +56,24 @@
     <section aria-labelledby="numbers">
       <h2 id="numbers">Reading the numbers</h2>
       <dl class="terms">
+        <dt>Synthetic estimate</dt><dd>An average over 21 placements of the synthetic population, so a parcel can show 0.9 households.</dd>
+        <dt>One simulation</dt><dd>A single placement of synthetic people. Its counts differ a little from the averages.</dd>
         <dt>Expected cases</dt><dd>Each synthetic person's probability from the model, added up.</dd>
         <dt>Rate</dt><dd>Expected cases divided by the people counted.</dd>
         <dt>± margin</dt><dd>A 90% margin of error, as the Census uses. It covers uncertainty in the population, not in the model's odds ratios.</dd>
-        <dt>Confidence</dt><dd><span class="chip high">high</span> <span class="chip medium">medium</span> <span class="chip low">low</span> How big the margin is compared with the estimate.</dd>
+        <dt>Confidence</dt><dd><span class="chip high">high</span> <span class="chip medium">medium</span> <span class="chip low">low</span> How big the margin is compared with the estimate. Low-confidence areas are faded on the map by default.</dd>
+        <dt>ACS columns</dt><dd>Published Census estimates, shown beside the synthetic ones for comparison.</dd>
         <dt>Small areas</dt><dd>Parcel and block totals are fairly firm. Who lives there is a likely mix, so read it as a probability.</dd>
       </dl>
     </section>
 
+    <section aria-labelledby="sources">
+      <h2 id="sources">Sources</h2>
+      <p>Built from the ACS 2020–2024 (tables and PUMS microdata), the 2020 Census, and Maine parcel and E911 address data. The city total is 68,711 ± 506, against 68,854 in the ACS. Map tiles © OpenStreetMap contributors © CARTO.</p>
+    </section>
+
     <footer>
-      <p>Every value is a synthetic estimate of how people are likely distributed, not a record of real residents. Built from the ACS 2020–2024 (tables and PUMS microdata), the 2020 Census, and Maine parcel and E911 address data. The city total is 68,711 ± 506, against 68,854 in the ACS.</p>
+      <p>Every value is a synthetic estimate of how people are likely distributed, not a record of real residents.</p>
       <p><a href="https://github.com/mubinmodi/maine_pop">github.com/mubinmodi/maine_pop</a> has the method, the validation report and the code.</p>
     </footer>
   </main>
