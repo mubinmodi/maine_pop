@@ -191,14 +191,16 @@ class Sources:
         ids = gdf["Parcel_ID"].fillna("").astype(str).str.strip()
         if self.area.kind == "county":
             # Parcel IDs are town map/lot codes, so they repeat across a county's towns: key
-            # them by the town they lie in, and give a placeholder ID ("", "0", "000-000")
-            # its own key per polygon instead of merging every placeholder in the town.
+            # them by the town they lie in, and give an ID that names no lot ("", "000-000",
+            # "unknown", "05-UNK") its own key per polygon instead of merging every such
+            # polygon in the town (one town lists all its lots as "unknown").
             oid = gdf["OBJECTID"].astype("Int64").astype(str) if "OBJECTID" in gdf else pd.Series(gdf.index.astype(str))
-            ids = ids.where(~ids.str.fullmatch(r"[0\s-]*"), "#" + oid)
+            ids = ids.where(~unkeyed(ids), "#" + oid)
             ids = self._town_of(gdf.geometry.representative_point()) + ":" + ids
         gdf = gpd.GeoDataFrame({"parcel_id": ids.to_numpy()}, geometry=gdf.geometry.to_numpy(), crs=gdf.crs)
         # The same ID can appear as several polygons (split lots): merge them.
-        return gdf.dissolve(by="parcel_id", as_index=False)
+        gdf = gdf.dissolve(by="parcel_id", as_index=False)
+        return fill_parcel_gaps(gdf, self.load("blocks"))
 
     def _towns(self) -> gpd.GeoDataFrame:
         """The county's towns (TIGER county subdivisions): NAME and geometry."""
@@ -341,6 +343,15 @@ NON_LOT_IDS = r"(?i)(ROW|R/W|R\.O\.W\.?|RIGHT OF WAY|ROADS?|ROADWAY|STREETS?|ST|
 PLACEHOLDER_IDS = r"[0\s-]*"
 
 
+UNKEYED_IDS = r"(?i)[0\s-]*|(.*[-\s])?(unk|unknown)([-\s].*)?"
+
+
+def unkeyed(ids: pd.Series) -> pd.Series:
+    """Parcel IDs that name no particular lot: blank, all zeros, or an "unknown" lot
+    ("unknown", "05-UNK", "R11-UNKNOWN", "03-UNK-0")."""
+    return ids.fillna("").astype(str).str.strip().str.fullmatch(UNKEYED_IDS)
+
+
 def non_lots(parcels: gpd.GeoDataFrame, thinness: float = 0.05, min_ha: float = 0.5) -> pd.Series:
     """Polygons in the state parcel layer that are not lots: IDs naming a right-of-way, road,
     open space or water, and road networks, which have no lot ID and are long and thin
@@ -350,6 +361,34 @@ def non_lots(parcels: gpd.GeoDataFrame, thinness: float = 0.05, min_ha: float = 
     proj = parcels.geometry.to_crs(26919)
     thin = (4 * np.pi * proj.area / proj.length.replace(0, np.nan) ** 2 < thinness) & (proj.area > min_ha * 1e4)
     return ids.str.fullmatch(NON_LOT_IDS) | (ids.str.fullmatch(PLACEHOLDER_IDS) & thin.fillna(False))
+
+
+STANDIN_PREFIX = "block:"
+
+
+def fill_parcel_gaps(parcels: gpd.GeoDataFrame, blocks: gpd.GeoDataFrame, min_cover: float = 0.1) -> gpd.GeoDataFrame:
+    """Add a stand-in parcel for each block with 2020 people or housing that parcels cover
+    less than `min_cover` of. The state parcel layer leaves out whole towns and most
+    unorganized territory, so without these their households would have nowhere to go.
+    A stand-in is the block minus any parcels in it, keyed "block:<block GEOID>"; its
+    address points join it by location like any parcel's."""
+    b = blocks[(blocks["pop2020"] > 0) | (blocks["housing2020"] > 0)][["area_id", "geometry"]].to_crs(26919)
+    b = b.reset_index(drop=True)
+    p = parcels[["geometry"]].to_crs(26919).reset_index(drop=True)
+    pairs = gpd.sjoin(b, p, predicate="intersects", how="inner")
+    inter = pairs.geometry.intersection(gpd.GeoSeries(p.geometry.loc[pairs["index_right"]].to_numpy(), crs=26919),
+                                        align=False)
+    covered = inter.area.groupby(pairs["area_id"].to_numpy()).sum()
+    cover = covered.reindex(b["area_id"]).fillna(0).to_numpy() / b.area.to_numpy()
+    gaps = b[cover < min_cover]
+    if gaps.empty:
+        return parcels
+    near = p[p.index.isin(pairs.loc[pairs["area_id"].isin(gaps["area_id"]), "index_right"])]
+    stand = gpd.overlay(gaps, near, how="difference", keep_geom_type=True) if len(near) else gaps
+    stand = stand[~stand.geometry.is_empty & (stand.area > 0)]
+    stand = gpd.GeoDataFrame({"parcel_id": STANDIN_PREFIX + stand["area_id"].to_numpy()},
+                             geometry=stand.geometry.to_numpy(), crs=26919).to_crs(parcels.crs)
+    return pd.concat([parcels, stand], ignore_index=True)
 
 
 def _acs_long(wide: pd.DataFrame, table: str) -> pd.DataFrame:

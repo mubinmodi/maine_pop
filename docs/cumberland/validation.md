@@ -4,10 +4,10 @@ Synthetic estimates for Cumberland County, Maine, aggregated from parcels, compa
 
 ## Headline
 
-- **Cumberland County people**: 308,300 ± 767 synthetic vs 308,827 ± 0 ACS (90% margins; difference -0.2%)
-- **Cumberland County households**: 132,954 ± 989 synthetic vs 132,168 ± 983 ACS (90% margins; difference +0.6%)
-- **Cumberland County people 65+**: 63,191 ± 1,034 synthetic vs 62,956 ± 1,487 ACS (90% margins; difference +0.4%)
-- **Block-group cells inside the ACS 90% margin**: 99.8% of 21,513
+- **Cumberland County people**: 308,300 ± 761 synthetic vs 308,827 ± 0 ACS (90% margins; difference -0.2%)
+- **Cumberland County households**: 132,954 ± 983 synthetic vs 132,168 ± 983 ACS (90% margins; difference +0.6%)
+- **Cumberland County people 65+**: 63,191 ± 1,035 synthetic vs 62,956 ± 1,487 ACS (90% margins; difference +0.4%)
+- **Block-group cells inside the ACS 90% margin**: 99.8% of 21,423
 - **Held-out blocks, population share**: correlation 0.90 with 2020 Census (land-area baseline 0.83) across 868 blocks
 
 ## 1. Fit to published ACS, by level
@@ -16,39 +16,39 @@ Synthetic counts from the main run, summed up from parcels, against ACS 2020–2
 
 | level | variable | comparisons | within 90% MOE | median RAE | total synthetic | total published |
 |---|---|---|---|---|---|---|
-| block_group | age65_plus | 470 | 100% | 0.03 | 308,300 | 308,827 |
-| block_group | age_group | 4,230 | 100% | 0.03 | 308,300 | 308,827 |
-| block_group | age_sex | 8,460 | 100% | 0.03 | 308,300 | 308,827 |
-| block_group | education | 940 | 100% | 0.03 | 227,261 | 227,438 |
-| block_group | employment | 705 | 100% | 0.04 | 259,469 | 259,986 |
-| block_group | health_insurance | 470 | 100% | 0.02 | 304,550 | 304,918 |
-| block_group | household_size | 1,174 | 100% | 0.05 | 132,954 | 132,168 |
-| block_group | households | 235 | 100% | 0.06 | 132,954 | 132,168 |
-| block_group | housing_units | 234 | 85% | 0.46 | 146,853 | 153,286 |
-| block_group | living_quarters | 365 | 100% | 0.00 | 308,300 | 308,827 |
-| block_group | population | 235 | 100% | 0.01 | 308,300 | 308,827 |
-| block_group | poverty | 705 | 100% | 0.03 | 298,398 | 299,280 |
-| block_group | race_eth | 1,175 | 100% | 0.03 | 308,300 | 308,827 |
-| block_group | sex | 470 | 100% | 0.03 | 308,300 | 308,827 |
-| block_group | structure | 1,175 | 100% | 0.04 | 132,954 | 132,168 |
-| block_group | tenure | 470 | 100% | 0.05 | 132,954 | 132,168 |
-| tract | age65_plus | 162 | 100% | 0.03 | 308,300 | 308,827 |
-| tract | age_group | 1,458 | 100% | 0.03 | 308,300 | 308,827 |
-| tract | age_sex | 2,916 | 100% | 0.03 | 308,300 | 308,827 |
-| tract | disability | 162 | 100% | 0.03 | 304,550 | 304,918 |
-| tract | education | 324 | 100% | 0.03 | 227,261 | 227,438 |
-| tract | employment | 243 | 100% | 0.03 | 259,469 | 259,986 |
-| tract | health_insurance | 162 | 100% | 0.03 | 304,550 | 304,918 |
-| tract | household_size | 404 | 100% | 0.05 | 132,954 | 132,168 |
-| tract | households | 81 | 100% | 0.09 | 132,954 | 132,168 |
-| tract | housing_units | 80 | 84% | 0.53 | 146,853 | 153,286 |
-| tract | living_quarters | 153 | 100% | 0.00 | 308,300 | 308,827 |
-| tract | population | 81 | 100% | 0.02 | 308,300 | 308,827 |
-| tract | poverty | 243 | 100% | 0.03 | 298,398 | 299,280 |
-| tract | race_eth | 405 | 100% | 0.02 | 308,300 | 308,827 |
-| tract | sex | 162 | 100% | 0.02 | 308,300 | 308,827 |
-| tract | structure | 405 | 100% | 0.05 | 132,954 | 132,168 |
-| tract | tenure | 162 | 100% | 0.06 | 132,954 | 132,168 |
+| block_group | age65_plus | 468 | 100% | 0.03 | 308,300 | 308,827 |
+| block_group | age_group | 4,212 | 100% | 0.04 | 308,300 | 308,827 |
+| block_group | age_sex | 8,424 | 100% | 0.03 | 308,300 | 308,827 |
+| block_group | education | 936 | 100% | 0.03 | 227,261 | 227,438 |
+| block_group | employment | 702 | 100% | 0.04 | 259,469 | 259,986 |
+| block_group | health_insurance | 468 | 100% | 0.02 | 304,550 | 304,918 |
+| block_group | household_size | 1,170 | 100% | 0.05 | 132,954 | 132,168 |
+| block_group | households | 234 | 100% | 0.06 | 132,954 | 132,168 |
+| block_group | housing_units | 234 | 86% | 0.46 | 148,023 | 153,286 |
+| block_group | living_quarters | 363 | 100% | 0.00 | 308,300 | 308,827 |
+| block_group | population | 234 | 100% | 0.01 | 308,300 | 308,827 |
+| block_group | poverty | 702 | 100% | 0.03 | 298,398 | 299,280 |
+| block_group | race_eth | 1,170 | 100% | 0.03 | 308,300 | 308,827 |
+| block_group | sex | 468 | 100% | 0.03 | 308,300 | 308,827 |
+| block_group | structure | 1,170 | 100% | 0.04 | 132,954 | 132,168 |
+| block_group | tenure | 468 | 100% | 0.05 | 132,954 | 132,168 |
+| tract | age65_plus | 160 | 100% | 0.03 | 308,300 | 308,827 |
+| tract | age_group | 1,440 | 100% | 0.03 | 308,300 | 308,827 |
+| tract | age_sex | 2,880 | 100% | 0.03 | 308,300 | 308,827 |
+| tract | disability | 160 | 100% | 0.03 | 304,550 | 304,918 |
+| tract | education | 320 | 100% | 0.03 | 227,261 | 227,438 |
+| tract | employment | 240 | 100% | 0.03 | 259,469 | 259,986 |
+| tract | health_insurance | 160 | 100% | 0.03 | 304,550 | 304,918 |
+| tract | household_size | 400 | 100% | 0.05 | 132,954 | 132,168 |
+| tract | households | 80 | 100% | 0.09 | 132,954 | 132,168 |
+| tract | housing_units | 80 | 86% | 0.51 | 148,023 | 153,286 |
+| tract | living_quarters | 151 | 100% | 0.00 | 308,300 | 308,827 |
+| tract | population | 80 | 100% | 0.02 | 308,300 | 308,827 |
+| tract | poverty | 240 | 100% | 0.03 | 298,398 | 299,280 |
+| tract | race_eth | 400 | 100% | 0.02 | 308,300 | 308,827 |
+| tract | sex | 160 | 100% | 0.02 | 308,300 | 308,827 |
+| tract | structure | 400 | 100% | 0.05 | 132,954 | 132,168 |
+| tract | tenure | 160 | 100% | 0.06 | 132,954 | 132,168 |
 | county | age65_plus | 2 | 100% | 0.24 | 308,300 | 308,827 |
 | county | age_group | 18 | 89% | 0.19 | 308,300 | 308,827 |
 | county | age_sex | 36 | 86% | 0.14 | 308,300 | 308,827 |
@@ -58,7 +58,7 @@ Synthetic counts from the main run, summed up from parcels, against ACS 2020–2
 | county | health_insurance | 2 | 100% | 0.16 | 304,550 | 304,918 |
 | county | household_size | 5 | 100% | 0.18 | 132,954 | 132,168 |
 | county | households | 1 | 100% | 0.80 | 132,954 | 132,168 |
-| county | housing_units | 1 | 0% | 46.96 | 146,853 | 153,286 |
+| county | housing_units | 1 | 0% | 38.42 | 148,023 | 153,286 |
 | county | living_quarters | 2 | 50% | 2.20 | 308,300 | 308,827 |
 | county | population | 1 | 0% | 527.24 | 308,300 | 308,827 |
 | county | poverty | 3 | 100% | 0.14 | 298,398 | 299,280 |
@@ -76,41 +76,41 @@ Synthetic counts from the main run, summed up from parcels, against ACS 2020–2
 | age_group | a10_14 | 15,391 ± 805 | 15,564 ± 799 | yes |
 | age_group | a15_19 | 17,497 ± 979 | 17,542 ± 269 | yes |
 | age_group | a20_24 | 18,396 ± 681 | 18,360 ± 1,016 | yes |
-| age_group | a25_29 | 19,834 ± 838 | 20,070 ± 98 | no |
+| age_group | a25_29 | 19,834 ± 839 | 20,070 ± 98 | no |
 | age_group | a30_34 | 21,957 ± 737 | 21,985 ± 65 | yes |
 | age_group | a35_39 | 21,406 ± 783 | 21,458 ± 787 | yes |
 | age_group | a40_44 | 19,726 ± 700 | 19,826 ± 790 | yes |
 | age_group | a45_49 | 18,012 ± 789 | 18,130 ± 168 | yes |
-| age_group | a50_54 | 19,882 ± 891 | 19,933 ± 181 | yes |
+| age_group | a50_54 | 19,882 ± 892 | 19,933 ± 181 | yes |
 | age_group | a55_59 | 19,925 ± 680 | 19,948 ± 770 | yes |
-| age_group | a60_64 | 23,328 ± 728 | 23,132 ± 1,012 | yes |
-| age_group | a65_69 | 20,206 ± 961 | 20,019 ± 916 | yes |
+| age_group | a60_64 | 23,328 ± 729 | 23,132 ± 1,012 | yes |
+| age_group | a65_69 | 20,206 ± 962 | 20,019 ± 916 | yes |
 | age_group | a70_74 | 17,227 ± 722 | 17,037 ± 648 | yes |
 | age_group | a75_79 | 11,309 ± 476 | 11,238 ± 590 | yes |
 | age_group | a80_84 | 7,813 ± 494 | 7,919 ± 547 | yes |
 | age_group | a85_plus | 6,636 ± 723 | 6,743 ± 551 | yes |
-| age65_plus | yes | 63,191 ± 1,034 | 62,956 ± 1,487 | yes |
-| age65_plus | no | 245,109 ± 1,418 | 245,871 ± 2,307 | yes |
-| race_eth | white | 264,717 ± 1,389 | 264,256 ± 1,325 | yes |
+| age65_plus | yes | 63,191 ± 1,035 | 62,956 ± 1,487 | yes |
+| age65_plus | no | 245,109 ± 1,413 | 245,871 ± 2,307 | yes |
+| race_eth | white | 264,717 ± 1,392 | 264,256 ± 1,325 | yes |
 | race_eth | black | 10,088 ± 731 | 10,499 ± 731 | yes |
 | race_eth | asian | 6,570 ± 635 | 6,787 ± 486 | yes |
 | race_eth | other | 18,425 ± 1,083 | 18,603 ± 1,579 | yes |
 | race_eth | hispanic | 8,501 ± 647 | 8,682 ± 0 | no |
 | education | lt_hs | 7,313 ± 790 | 7,306 ± 720 | yes |
 | education | hs | 45,262 ± 1,059 | 45,181 ± 1,699 | yes |
-| education | some_college | 54,208 ± 1,201 | 54,395 ± 1,983 | yes |
-| education | ba_plus | 120,477 ± 2,076 | 120,556 ± 2,641 | yes |
-| household_size | p1 | 40,928 ± 1,184 | 41,144 ± 1,192 | yes |
+| education | some_college | 54,208 ± 1,200 | 54,395 ± 1,983 | yes |
+| education | ba_plus | 120,477 ± 2,080 | 120,556 ± 2,641 | yes |
+| household_size | p1 | 40,928 ± 1,182 | 41,144 ± 1,192 | yes |
 | household_size | p2 | 50,891 ± 921 | 50,260 ± 1,401 | yes |
 | household_size | p3 | 19,000 ± 688 | 18,755 ± 1,017 | yes |
 | household_size | p4 | 15,516 ± 508 | 15,438 ± 984 | yes |
 | household_size | p5_plus | 6,619 ± 401 | 6,571 ± 698 | yes |
-| tenure | owner | 92,907 ± 945 | 92,265 ± 1,751 | yes |
-| tenure | renter | 40,047 ± 1,424 | 39,903 ± 1,586 | yes |
-| structure | single | 90,115 ± 2,471 | 89,289 ± 1,772 | yes |
-| structure | units_2_4 | 17,193 ± 663 | 17,004 ± 999 | yes |
-| structure | units_5_19 | 10,828 ± 848 | 10,856 ± 817 | yes |
-| structure | units_20_plus | 10,010 ± 1,144 | 10,003 ± 711 | yes |
+| tenure | owner | 92,907 ± 947 | 92,265 ± 1,751 | yes |
+| tenure | renter | 40,047 ± 1,420 | 39,903 ± 1,586 | yes |
+| structure | single | 90,115 ± 2,474 | 89,289 ± 1,772 | yes |
+| structure | units_2_4 | 17,193 ± 662 | 17,004 ± 999 | yes |
+| structure | units_5_19 | 10,828 ± 847 | 10,856 ± 817 | yes |
+| structure | units_20_plus | 10,010 ± 1,142 | 10,003 ± 711 | yes |
 | structure | mobile_other | 4,809 ± 982 | 5,016 ± 517 | yes |
 
 ## 3. Held-out blocks
@@ -119,8 +119,8 @@ The validation run hides 2020 Census counts for a random 20% of blocks with hous
 
 | measure | held-out blocks | correlation (model) | correlation (land-area baseline) | mean abs error, pct points (model) | mean abs error, pct points (baseline) |
 |---|---|---|---|---|---|
-| population | 868 | 0.90 | 0.83 | 1.63 | 2.89 |
-| housing_units | 868 | 0.91 | 0.80 | 1.14 | 3.00 |
+| population | 868 | 0.90 | 0.83 | 1.58 | 2.89 |
+| housing_units | 868 | 0.91 | 0.80 | 1.10 | 3.00 |
 
 ## 4. Uncertainty
 
@@ -128,21 +128,22 @@ Every estimate is the average of 21 placements of the main run, so a parcel show
 
 | level | areas | median CV, households | median CV, people | median CV, people 65+ | households high | medium | low |
 |---|---|---|---|---|---|---|---|
-| parcel | 101,512 | 0.24 | 0.55 | 1.58 | 37% | 32% | 31% |
-| block | 4,200 | 0.09 | 0.14 | 0.43 | 69% | 25% | 5% |
-| block_group | 235 | 0.06 | 0.02 | 0.18 | 100% | 0% | 0% |
-| tract | 81 | 0.03 | 0.01 | 0.08 | 99% | 0% | 1% |
+| parcel | 101,557 | 0.24 | 0.55 | 1.58 | 38% | 31% | 31% |
+| block | 4,237 | 0.09 | 0.14 | 0.43 | 69% | 26% | 6% |
+| block_group | 234 | 0.06 | 0.02 | 0.18 | 100% | 0% | 0% |
+| tract | 80 | 0.03 | 0.01 | 0.08 | 100% | 0% | 0% |
 | county | 1 | 0.00 | 0.00 | 0.01 | 100% | 0% | 0% |
 
 ## 5. Fit and placement diagnostics
 
 - Block-group fits converged: 100%; median iterations 14.
-- Households placed on a parcel of their own structure type: 81.3%; nearest type: 13.1%; beyond parcel unit counts (flagged): 5.6%.
-- Parcels with housing units: 101,544; given units only by fallback: 36.
+- Households placed on a parcel of their own structure type: 81.3%; nearest type: 13.3%; beyond parcel unit counts (flagged): 5.4%.
+- Parcels with housing units: 101,582; given units only by fallback: 38.
+- Housing units on stand-in parcels (census blocks the state parcel layer leaves out, keyed `block:<GEOID>`): 1,183 of 148,023 (0.8%). Households there are placed within the block, not on a real lot.
 - Group-quarters residents: 9,754 synthetic vs 9,754 ACS. The ACS figure is total population minus household population, so it carries the error of both.
 
 ## 6. Known limits
 
 - Below the block, nothing can be checked against published data. Parcel values are placements, graded by their replicate spread, which is wide for small parcels by design.
 - Unit counts come from E911 address points, not assessor records. Parcels without a usable address point get no housing unless their block has no other option.
-- Seed households come from one PUMA (Portland, South Portland, Westbrook). Household types that are rare there are rare in every block group.
+- Each block group's seed households come from the PUMA that contains it. Household types that are rare in a PUMA are rare in all of its block groups.

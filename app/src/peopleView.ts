@@ -140,7 +140,8 @@ export class PeopleView {
       const known = c >= 0 && c < palette.length;
       // Outside a data point's universe (e.g. under 65 for dementia) stays faint, so cases stand out.
       const faint = (dp && c === DATAPOINT.outside) || (inFocus !== null && !inFocus(i));
-      col.set([...(known ? palette[c] : BLANK), faint ? FAINT : SOLID], i * 4);
+      const rgb = known ? palette[c] : BLANK;
+      col[i * 4] = rgb[0]; col[i * 4 + 1] = rgb[1]; col[i * 4 + 2] = rgb[2]; col[i * 4 + 3] = faint ? FAINT : SOLID;
       if (checks.every((f) => f(i))) { vis[i] = 1; keep.push(i); counts[known ? c : dim.cats.length]++; }
     }
     const shown: number[] = [], reps: number[] = [];
@@ -155,13 +156,15 @@ export class PeopleView {
     });
     const units = Uint32Array.from(shown);
     const upos = new Float64Array(units.length * 2), ucol = new Uint8Array(units.length * 4), urad = new Float32Array(units.length);
+    // Straight from the unit arrays: building every household object here was most of the time.
+    const circ = pop.circles;
     let households = 0;
-    units.forEach((u, k) => {
-      const h = pop.household(u);
-      upos[k * 2] = h.lon; upos[k * 2 + 1] = h.lat; urad[k] = h.r;
-      ucol.set(col.subarray(reps[k] * 4, reps[k] * 4 + 4), k * 4);
-      if (!h.groupQuarters) households++;
-    });
+    for (let k = 0; k < units.length; k++) {
+      const u = units[k], r = reps[k] * 4;
+      upos[k * 2] = circ.lon[u]; upos[k * 2 + 1] = circ.lat[u]; urad[k] = circ.r[u];
+      ucol[k * 4] = col[r]; ucol[k * 4 + 1] = col[r + 1]; ucol[k * 4 + 2] = col[r + 2]; ucol[k * 4 + 3] = col[r + 3];
+      if (!pop.isGroupQuarters(u)) households++;
+    }
     return { dim, palette, idx: Uint32Array.from(keep), vis, col, counts, units, upos, ucol, urad, households };
   }
 }

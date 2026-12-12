@@ -156,6 +156,16 @@ export class Population {
     for (let u = 0; u < this.units; u++) f(u, list.subarray(start[u], start[u + 1]));
   }
 
+  /** Unit circles' centres and radii (metres), indexed by unit: for drawing every circle
+   * without building each household. */
+  get circles(): Readonly<People["units"]> { return this.doc.units; }
+
+  /** Whether a unit is a parcel's group-quarters residents rather than a household. */
+  isGroupQuarters(u: number): boolean {
+    const { start, list } = this.grouped();
+    return this.doc.household[list[start[u]]] < 0;
+  }
+
   household(u: number): Household {
     const members = this.members(u), first = this.person(members[0]), c = this.doc.units;
     return { unit: u, groupQuarters: first.household === null, household: first.household, family: first.family, members,

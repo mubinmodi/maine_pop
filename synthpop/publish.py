@@ -51,6 +51,15 @@ def land_use(types: pd.Series) -> str:
     return "Other"
 
 
+def _polygonal(g):
+    """Only the polygon parts of a shape: repairing one can leave stray lines or points
+    beside it, in a GeometryCollection the map cannot draw as an area."""
+    if g is None or g.geom_type in ("Polygon", "MultiPolygon"):
+        return g
+    polys = [p for p in shapely.get_parts(g) if p.geom_type in ("Polygon", "MultiPolygon")]
+    return shapely.union_all(polys) if polys else None
+
+
 def publish(data: dict, capacity: pd.DataFrame, area: StudyArea, out_dir: str | Path) -> dict[str, int]:
     out = Path(out_dir)
     (out / "geo").mkdir(parents=True, exist_ok=True)
@@ -106,7 +115,9 @@ def publish(data: dict, capacity: pd.DataFrame, area: StudyArea, out_dir: str | 
         frames.append(g[["level", "area_id", "name", "block", "block_group", "tract", "city", "county", "state",
                          "lon", "lat", "attrs", "geometry"]])
         geo = g[["area_id", "geometry"]].rename(columns={"area_id": "id"})
-        geo["geometry"] = shapely.set_precision(geo.geometry.simplify(SIMPLIFY[level], preserve_topology=True), 1e-6)
+        # make_valid first: a few source polygons cross themselves, and rounding those fails.
+        simple = shapely.make_valid(geo.geometry.make_valid().simplify(SIMPLIFY[level], preserve_topology=True).to_numpy())
+        geo["geometry"] = [_polygonal(g) for g in shapely.set_precision(simple, 1e-6)]
         (out / "geo" / f"{level}.geojson").write_text(geo.to_json(drop_id=True))
 
     extra = pd.DataFrame(([{"level": "county", "area_id": county_id, "name": "Cumberland County", "county": county_id,
