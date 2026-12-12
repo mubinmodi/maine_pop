@@ -286,27 +286,31 @@ async function start() {
       : `${v.label}${v.kind === "total" || v.kind === "datapoint" ? "" : " · " + v.categories.find((c) => c.id === state.category)?.label}` +
         (state.measure === "share" ? (v.kind === "datapoint" ? " (rate)" : " (share)") : v.kind === "datapoint" ? " (expected cases)" : " (count)");
     const heightLabel = height ? (state.height === "color" ? "selected category" : HEIGHT_LABELS[state.height]) : null;
-    const per = levelLabel(schema.levels, level).toLowerCase();
+    const per = isWholeArea(level) ? level.replace(/_/g, " ") : levelLabel(schema.levels, level).toLowerCase();
     const unit = editing || v.kind === "datapoint" ? (measure === "share" ? "share of people counted by the model" : `expected cases per ${per}`)
       : measure === "share" ? `share of ${v.unit === "household" ? "households" : "people"}${v.universe ? ` (${v.universe})` : ""}`
       : `${v.kind === "total" ? v.label.toLowerCase() : v.unit === "household" ? "households" : "people"} per ${per}`;
     renderLegend(legend, title, color as LayerValues, state.confidence, heightLabel, scheme, breaks, reference, unit);
     const n = Object.keys(color.values).length;
-    status.textContent = `${levelLabel(schema.levels, level)}s · ${n.toLocaleString()} area${n === 1 ? "" : "s"}` +
+    status.textContent = `${levelNames(level)} · ${n.toLocaleString()} area${n === 1 ? "" : "s"}` +
       (color.filtered_count !== null ? ` · ${color.filtered_count.toLocaleString()} match${color.filtered_count === 1 ? "es" : ""} the filters` : "");
     loading = false;
     syncExport();
   }
 
-  /** "Block groups", for status lines. */
-  const plural = (level: string) => `${levelLabel(schema.levels, level).toLowerCase()}s`;
+  /** The first level is the whole study area ("Cumberland County, Maine"): its name is a place, not a kind of area. */
+  const isWholeArea = (level: string) => schema.levels[0]?.id === level;
+  /** "Block groups" for a kind of area; the place's own name for the whole-area level. */
+  const levelNames = (level: string) => isWholeArea(level) ? levelLabel(schema.levels, level) : `${levelLabel(schema.levels, level)}s`;
+  /** "block groups", for sentences. */
+  const plural = (level: string) => isWholeArea(level) ? levelLabel(schema.levels, level) : levelNames(level).toLowerCase();
   /** The Export section says which level and filters a download covers, and waits while a level loads. */
   function syncExport() {
     const scope = document.getElementById("export-scope");
     if (!scope) return;
     const f = state.filters.length;
     scope.textContent = loading || !current.level ? "Loading the current level…"
-      : `${levelLabel(schema.levels, current.level)}s on the map, ${f ? `${f} area filter${f === 1 ? "" : "s"} applied` : "no filters"}.`;
+      : `${levelNames(current.level)} on the map, ${f ? `${f} area filter${f === 1 ? "" : "s"} applied` : "no filters"}.`;
     for (const id of ["csv", "geojson"]) (document.getElementById(id) as HTMLButtonElement | null)?.toggleAttribute("disabled", loading || !current.level);
   }
 
