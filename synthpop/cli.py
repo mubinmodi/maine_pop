@@ -172,13 +172,19 @@ def cmd_build(args) -> None:
 def cmd_serve(args) -> None:
     import uvicorn
 
-    from .api import create_app
+    from .api import create_app, create_multi_app, discover_areas
 
     # Deployment settings come from the environment (see docs/deploy-aws.md).
-    app = create_app(Path(args.data) / "out", args.variables,
-                     datapoints_path=os.environ.get("SYNTHPOP_DATAPOINTS", ROOT / "config" / "datapoints.yaml"),
-                     password=os.environ.get("SYNTHPOP_PASSWORD") or None,
-                     user=os.environ.get("SYNTHPOP_USER", "synthpop"))
+    settings = dict(datapoints_path=os.environ.get("SYNTHPOP_DATAPOINTS", ROOT / "config" / "datapoints.yaml"),
+                    password=os.environ.get("SYNTHPOP_PASSWORD") or None,
+                    user=os.environ.get("SYNTHPOP_USER", "synthpop"))
+    if args.all:
+        # Every built study area: data/out (Portland) and data/<county>/out.
+        areas = discover_areas(args.data)
+        print(f"serving {len(areas)} study areas: {', '.join(areas)}")
+        app = create_multi_app(areas, args.variables, max_engines=args.max_engines, **settings)
+    else:
+        app = create_app(Path(args.data) / "out", args.variables, **settings)
     # Behind a load balancer, trust its X-Forwarded-Proto so redirects stay on https.
     uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True, forwarded_allow_ips="*")
 
@@ -213,6 +219,10 @@ def main(argv=None) -> None:
     s = sub.add_parser("serve", help="API and app on http://localhost:8000")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--all", action="store_true",
+                   help="every built study area (data/out and data/<county>/out) on one server, chosen in the app")
+    s.add_argument("--max-engines", type=int, default=2,
+                   help="with --all, data point engines kept in memory at once (about 3 GB each for a big county)")
     s.set_defaults(func=cmd_serve)
     args = p.parse_args(argv)
     args.func(args)

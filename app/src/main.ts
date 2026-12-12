@@ -2,9 +2,10 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import {
-  areaOf, deleteDatapoint, exportUrl, getDetail, getGeometry, getLayer, getPeople, getPeopleRuns, getSchema, previewDatapoint, previewDetail,
+  areaId, areaOf, deleteDatapoint, getAreas, exportUrl, getDetail, getGeometry, getLayer, getPeople, getPeopleRuns, getSchema, previewDatapoint, previewDetail,
   saveDatapoint, type LayerValues, type People, type RiskModel, type Schema,
 } from "./api";
+import { mountAreaPicker } from "./areaPicker";
 import { mountControls, type State } from "./controls";
 import { openEditor } from "./editor";
 import { levelForZoom, levelLabel, zoomForLevel } from "./levels";
@@ -46,6 +47,16 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const BASEMAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
 
 async function start() {
+  // A server holding every study area: the address names one (?area=york), else the default.
+  const areas = await getAreas();
+  if (areas && !areas.some((a) => a.id === areaId())) {
+    location.replace(`?area=${encodeURIComponent(areas[0].id)}`);
+    return;
+  }
+  if (areas) {
+    mountAreaPicker(document.querySelector<HTMLElement>("#controls .side-head")!, areas, areaId()!,
+      (id) => location.assign(`?area=${encodeURIComponent(id)}`));
+  }
   let schema: Schema = await getSchema();
   document.getElementById("disclosure-text")!.textContent = schema.disclosure;
   const area = areaOf(schema);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearLayerCache, getLayer, saveDatapoint, type RiskModel } from "../src/api";
+import { clearLayerCache, getAreas, getLayer, saveDatapoint, type RiskModel } from "../src/api";
 
 const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
 
@@ -38,5 +38,16 @@ describe("getLayer", () => {
     await saveDatapoint({ id: "x" } as RiskModel);
     await getLayer("parcel", "population", "total", "estimate", []);
     expect(fetchMock).toHaveBeenCalledTimes(3);          // layer, save, layer again
+  });
+});
+
+describe("getAreas", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("lists the server's areas, or says there are none on a one-area server", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => ok([{ id: "york" }])));
+    expect(await getAreas()).toEqual([{ id: "york" }]);
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("", { status: 404 }))));
+    expect(await getAreas()).toBeNull();
   });
 });

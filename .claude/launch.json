@@ -8,26 +8,11 @@
         "run",
         "synthpop",
         "serve",
+        "--all",
         "--port",
         "8000"
       ],
       "port": 8000
-    },
-    {
-      "name": "synthpop-cumberland",
-      "runtimeExecutable": "uv",
-      "runtimeArgs": [
-        "run",
-        "synthpop",
-        "--study-area",
-        "config/study_area_cumberland.yaml",
-        "--data",
-        "data/cumberland",
-        "serve",
-        "--port",
-        "8002"
-      ],
-      "port": 8002
     }
   ]
 }

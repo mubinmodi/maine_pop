@@ -46,6 +46,22 @@ export type Breakdown = Record<string, { category: string; cases: number; rate: 
 export type Preview = LayerValues & { city: Stat; breakdown: Breakdown; model: RiskModel };
 export type SearchHit = { label: string; level: string; area_id: string; lon: number; lat: number; kind: string };
 
+// On a server holding every study area (`synthpop serve --all`), each area's routes sit under
+// /a/<area>, and the map's address names the area: /map/?area=york. A one-area server has no prefix.
+const AREA_ID = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("area");
+/** The study area in the map's address, if any. */
+export const areaId = () => AREA_ID;
+const base = AREA_ID ? `/a/${encodeURIComponent(AREA_ID)}` : "";
+
+export type AreaInfo = { id: string; name: string; short_name: string; level: string; bbox?: [number, number, number, number] };
+/** The study areas on this server, the default first; null on a one-area server. */
+export async function getAreas(): Promise<AreaInfo[] | null> {
+  const r = await fetch("/api/areas");
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  return r.json() as Promise<AreaInfo[]>;
+}
+
 async function json<T>(url: string): Promise<T> {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
@@ -55,7 +71,7 @@ async function json<T>(url: string): Promise<T> {
 const qs = (p: Record<string, string | undefined>) =>
   new URLSearchParams(Object.entries(p).filter(([, v]) => v !== undefined) as [string, string][]).toString();
 
-export const getSchema = () => json<Schema>("/api/schema");
+export const getSchema = () => json<Schema>(`${base}/api/schema`);
 
 // Layer values by URL, most recently used last. Colour and height often ask for the same
 // values, and a style change (palette, 3D, selection) asks again for values it already has:
@@ -65,7 +81,7 @@ const layerCache = new Map<string, Promise<LayerValues>>();
 export const clearLayerCache = () => layerCache.clear();
 
 export const getLayer = (level: string, variable: string, category: string, measure: string, filters: Filter[]) => {
-  const url = `/api/layer?${qs({ level, variable, category, measure, filters: filters.length ? JSON.stringify(filters) : undefined })}`;
+  const url = `${base}/api/layer?${qs({ level, variable, category, measure, filters: filters.length ? JSON.stringify(filters) : undefined })}`;
   let hit = layerCache.get(url);
   if (hit) layerCache.delete(url);                   // re-inserted below as the most recent
   else {
@@ -78,12 +94,12 @@ export const getLayer = (level: string, variable: string, category: string, meas
 };
 
 export const getDetail = (level: string, id: string) =>
-  json<Detail>(`/api/areas/${level}/${encodeURIComponent(id)}`);
+  json<Detail>(`${base}/api/areas/${level}/${encodeURIComponent(id)}`);
 
-export const search = (q: string) => json<SearchHit[]>(`/api/search?${qs({ q })}`);
+export const search = (q: string) => json<SearchHit[]>(`${base}/api/search?${qs({ q })}`);
 
 export const exportUrl = (level: string, format: "csv" | "geojson", filters: Filter[]) =>
-  `/api/export?${qs({ level, format, filters: filters.length ? JSON.stringify(filters) : undefined })}`;
+  `${base}/api/export?${qs({ level, format, filters: filters.length ? JSON.stringify(filters) : undefined })}`;
 
 async function send<T>(method: "POST" | "DELETE", url: string, body?: unknown): Promise<T> {
   const r = await fetch(url, {
@@ -99,13 +115,13 @@ async function send<T>(method: "POST" | "DELETE", url: string, body?: unknown): 
 }
 
 export const previewDatapoint = (model: RiskModel, level: string, measure: string, filters: Filter[]) =>
-  send<Preview>("POST", "/api/datapoints/preview", { model, level, measure, filters });
+  send<Preview>("POST", `${base}/api/datapoints/preview`, { model, level, measure, filters });
 export const previewDetail = (level: string, area_id: string, model: RiskModel | null) =>
-  send<Detail>("POST", "/api/datapoints/detail", { level, area_id, model });
+  send<Detail>("POST", `${base}/api/datapoints/detail`, { level, area_id, model });
 export const saveDatapoint = (model: RiskModel) =>
-  send<RiskModel>("POST", "/api/datapoints", model).finally(clearLayerCache);
+  send<RiskModel>("POST", `${base}/api/datapoints`, model).finally(clearLayerCache);
 export const deleteDatapoint = (id: string) =>
-  send<{ deleted: string }>("DELETE", `/api/datapoints/${encodeURIComponent(id)}`).finally(clearLayerCache);
+  send<{ deleted: string }>("DELETE", `${base}/api/datapoints/${encodeURIComponent(id)}`).finally(clearLayerCache);
 
 // The main run's synthetic persons, columnar: codes index each variable's schema categories (-1 blank).
 export type People = {
@@ -122,14 +138,14 @@ export const getPeople = (run?: string, tracts?: string[]) => {
   const q = new URLSearchParams();
   if (run && run !== "main") q.set("run", run);
   if (tracts) q.set("tracts", tracts.join(","));
-  return json<People>(`/api/people${q.size ? `?${q}` : ""}`);
+  return json<People>(`${base}/api/people${q.size ? `?${q}` : ""}`);
 };
 // The saved runs, in playback order: main, placement draws, replicates, validation.
 export type PeopleRun = { name: string; kind: "main" | "draw" | "replicate" | "validation"; people: number; households: number };
-export const getPeopleRuns = () => json<PeopleRun[]>("/api/people/runs");
+export const getPeopleRuns = () => json<PeopleRun[]>(`${base}/api/people/runs`);
 
 const geoCache = new Map<string, Promise<GeoJSON.FeatureCollection>>();
 export const getGeometry = (level: string) => {
-  if (!geoCache.has(level)) geoCache.set(level, json<GeoJSON.FeatureCollection>(`/geo/${level}.geojson`));
+  if (!geoCache.has(level)) geoCache.set(level, json<GeoJSON.FeatureCollection>(`${base}/geo/${level}.geojson`));
   return geoCache.get(level)!;
 };
