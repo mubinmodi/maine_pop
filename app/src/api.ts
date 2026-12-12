@@ -57,8 +57,25 @@ const qs = (p: Record<string, string | undefined>) =>
 
 export const getSchema = () => json<Schema>("/api/schema");
 
-export const getLayer = (level: string, variable: string, category: string, measure: string, filters: Filter[]) =>
-  json<LayerValues>(`/api/layer?${qs({ level, variable, category, measure, filters: filters.length ? JSON.stringify(filters) : undefined })}`);
+// Layer values by URL, most recently used last. Colour and height often ask for the same
+// values, and a style change (palette, 3D, selection) asks again for values it already has:
+// both get the one request. Saving or deleting a data point changes values, so it clears this.
+const LAYER_CACHE_SIZE = 24;
+const layerCache = new Map<string, Promise<LayerValues>>();
+export const clearLayerCache = () => layerCache.clear();
+
+export const getLayer = (level: string, variable: string, category: string, measure: string, filters: Filter[]) => {
+  const url = `/api/layer?${qs({ level, variable, category, measure, filters: filters.length ? JSON.stringify(filters) : undefined })}`;
+  let hit = layerCache.get(url);
+  if (hit) layerCache.delete(url);                   // re-inserted below as the most recent
+  else {
+    hit = json<LayerValues>(url);
+    hit.catch(() => { if (layerCache.get(url) === hit) layerCache.delete(url); });   // a failure is retried next time
+  }
+  layerCache.set(url, hit);
+  while (layerCache.size > LAYER_CACHE_SIZE) layerCache.delete(layerCache.keys().next().value!);
+  return hit;
+};
 
 export const getDetail = (level: string, id: string) =>
   json<Detail>(`/api/areas/${level}/${encodeURIComponent(id)}`);
@@ -85,8 +102,10 @@ export const previewDatapoint = (model: RiskModel, level: string, measure: strin
   send<Preview>("POST", "/api/datapoints/preview", { model, level, measure, filters });
 export const previewDetail = (level: string, area_id: string, model: RiskModel | null) =>
   send<Detail>("POST", "/api/datapoints/detail", { level, area_id, model });
-export const saveDatapoint = (model: RiskModel) => send<RiskModel>("POST", "/api/datapoints", model);
-export const deleteDatapoint = (id: string) => send<{ deleted: string }>("DELETE", `/api/datapoints/${encodeURIComponent(id)}`);
+export const saveDatapoint = (model: RiskModel) =>
+  send<RiskModel>("POST", "/api/datapoints", model).finally(clearLayerCache);
+export const deleteDatapoint = (id: string) =>
+  send<{ deleted: string }>("DELETE", `/api/datapoints/${encodeURIComponent(id)}`).finally(clearLayerCache);
 
 // The main run's synthetic persons, columnar: codes index each variable's schema categories (-1 blank).
 export type People = {

@@ -185,6 +185,7 @@ async function start() {
   // Big levels (a county's parcels and blocks) draw only the features near the screen: the
   // view plus one screen on every side, rebuilt when the view moves out of that window.
   let areaWindow: number[] | null = null;
+  let windowGeometry: GeoJSON.FeatureCollection | null = null;   // the level areaWindow was made for
   const windowed = () => !!areaArgs && areaArgs[1].features.length > CULL_OVER;
   function viewOutsideWindow() {
     if (!windowed()) return false;
@@ -195,10 +196,14 @@ async function start() {
     const fade = peopleOn();
     if (areaArgs && (!areaLayer || fade !== areaFaded || viewOutsideWindow())) {
       const [level, geometry, color, extrude, opts] = areaArgs;
-      if (windowed()) {
+      // A new window only when the level changed or the view left the old one: keeping it
+      // keeps the drawn features the same object, so a style change redraws no polygons.
+      if (!windowed()) areaWindow = null;
+      else if (!areaWindow || windowGeometry !== geometry || viewOutsideWindow()) {
         const b = map.getBounds(), dx = b.getEast() - b.getWest(), dy = b.getNorth() - b.getSouth();
         areaWindow = [b.getWest() - dx, b.getSouth() - dy, b.getEast() + dx, b.getNorth() + dy];
-      } else areaWindow = null;
+        windowGeometry = geometry;
+      }
       areaLayer = renderLevel(level, geometry, color, extrude, { ...opts, fade, window: areaWindow });
       areaFaded = fade;
     }
@@ -250,6 +255,7 @@ async function start() {
     const [geometry, color, extrude, city] = await Promise.all([
       getGeometry(level),
       colorReq,
+      // Heights are only fetched while 3D is on (heightLayer is null otherwise): a flat map never reads them.
       height ? getLayer(level, height.variable, height.category, "estimate", []) : Promise.resolve(null),
       vsCity && !editing ? getLayer(area.level, state.variable, state.category, "share", []) : Promise.resolve(null),
     ]).catch((e) => {

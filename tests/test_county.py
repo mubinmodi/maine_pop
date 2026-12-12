@@ -110,3 +110,11 @@ def test_an_address_point_off_every_parcel_goes_to_the_nearest_lot():
     got = assign_points(pts, lots, {"A", "B"})
     assert got.iloc[0] == "A"            # about 22 m from lot A, in the street
     assert pd.isna(got.iloc[1])          # hundreds of metres from any lot
+
+
+def test_ids_that_name_no_lot_are_not_merged():
+    from synthpop.sources import unkeyed
+
+    ids = pd.Series(["", " ", "0", "000-000", "unknown", "UNKNOWN", "05-UNK", "R11-UNKNOWN", "03-UNK-0", None,
+                     "014-022", "R07-026-00", "5000023000", "UNKEL-1", "01-1"])
+    assert unkeyed(ids).tolist() == [True] * 10 + [False] * 5

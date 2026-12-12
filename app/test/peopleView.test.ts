@@ -18,6 +18,15 @@ describe("PeopleView", () => {
     expect(d.counts).toEqual([1, 3, 1, 3, 0]);                       // people per age band, then blank
   });
 
+  it("places each household circle where the household is, at its size", () => {
+    const v = make(), d = v.derived();
+    d.units.forEach((u, k) => {
+      const h = v.pop.household(u);
+      expect([d.upos[k * 2], d.upos[k * 2 + 1], d.urad[k]]).toEqual([h.lon, h.lat, Math.fround(h.r)]);
+      expect(v.pop.isGroupQuarters(u)).toBe(h.groupQuarters);
+    });
+  });
+
   it("with a data point, a household is a case when anyone in it is", () => {
     const d = make({ colorBy: "dp:test_dp" }).derived();
     const caseColour = rgba(d.col, 1);                               // person 1 is a case

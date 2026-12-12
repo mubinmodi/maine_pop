@@ -214,6 +214,10 @@ def validate(stats: pd.DataFrame, validation_stats: pd.DataFrame, pub: pd.DataFr
         f"- Households placed on a parcel of their own structure type: {d['exact']:.1%}; nearest type: "
         f"{d['nearest']:.1%}; beyond parcel unit counts (flagged): {d['overflow']:.1%}.",
         f"- Parcels with housing units: {d['parcels_with_units']:,}; given units only by fallback: {d['fallback']:,}.",
+        *([f"- Housing units on stand-in parcels (census blocks the state parcel layer leaves out, keyed "
+           f"`block:<GEOID>`): {d['standin_units']:,} of {d['units']:,} ({d['standin_units'] / d['units']:.1%}). "
+           "Households there are placed within the block, not on a real lot."]
+          if d.get("standin_units") and d.get("units") else []),
         f"- Group-quarters residents: {d['gq_synthetic']:,.0f} synthetic vs {d['gq_published']:,.0f} ACS. The ACS "
         "figure is total population minus household population, so it carries the error of both.",
     ])))
@@ -224,6 +228,8 @@ def validate(stats: pd.DataFrame, validation_stats: pd.DataFrame, pub: pd.DataFr
         "- Unit counts come from E911 address points, not assessor records. Parcels without a usable address "
         "point get no housing unless their block has no other option.",
         "- Seed households come from one PUMA (Portland, South Portland, Westbrook). Household types that are rare "
-        "there are rare in every block group.",
+        "there are rare in every block group." if top == "city" else
+        "- Each block group's seed households come from the PUMA that contains it. Household types that are rare in "
+        "a PUMA are rare in all of its block groups.",
     ])))
     return r

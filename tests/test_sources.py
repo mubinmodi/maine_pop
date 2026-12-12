@@ -56,3 +56,26 @@ def test_places_keeps_study_tracts_city_and_county(sources):
     assert tracts["estimate"].iloc[0] == 8.1 and tracts["adults"].iloc[0] == 4939
     city = pl[pl["level"] == "city"]
     assert sorted(city["value_type"]) == ["AgeAdjPrv", "CrdPrv"] and city["adults"].isna().all()
+
+
+def test_populated_blocks_the_parcel_layer_leaves_out_get_a_stand_in():
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    from synthpop.sources import STANDIN_PREFIX, fill_parcel_gaps
+
+    d = 0.01
+    blocks = gpd.GeoDataFrame({"area_id": ["covered", "gap", "empty", "sliver"], "pop2020": [10, 10, 0, 10],
+                               "housing2020": [4, 4, 0, 4]},
+                              geometry=[box(0, 0, d, d), box(d, 0, 2 * d, d), box(2 * d, 0, 3 * d, d),
+                                        box(3 * d, 0, 4 * d, d)], crs=4326)
+    # One parcel fills "covered"; a thin one covers 5% of "sliver"; "gap" and "empty" have none.
+    parcels = gpd.GeoDataFrame({"parcel_id": ["A", "B"]},
+                               geometry=[box(0, 0, d, d), box(3 * d, 0, 3.05 * d, d)], crs=4326)
+    out = fill_parcel_gaps(parcels, blocks)
+    stand = out[out["parcel_id"].str.startswith(STANDIN_PREFIX)].set_index("parcel_id")
+    assert sorted(stand.index) == ["block:gap", "block:sliver"]      # nothing for an empty block
+    assert out["parcel_id"].iloc[:2].tolist() == ["A", "B"] and out.crs == parcels.crs
+    # A stand-in never overlaps a real parcel: "sliver" keeps only its uncovered 95%.
+    assert abs(stand.to_crs(26919).area["block:sliver"] / blocks.to_crs(26919).area[3] - 0.95) < 0.01
+    assert fill_parcel_gaps(out, blocks)["parcel_id"].tolist() == out["parcel_id"].tolist()

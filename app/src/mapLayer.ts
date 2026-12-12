@@ -106,6 +106,31 @@ export function classOf(v: number, breaks: number[]): number {
   return i;
 }
 
+// The features last handed to deck.gl, per geometry. deck.gl rebuilds every polygon when
+// `data` is a new object, so while the window and the hidden areas stay the same the same
+// object goes back, and a style change (colours, heights, selection) only updates attributes.
+const lastVisible = new WeakMap<GeoJSON.FeatureCollection,
+  { win: string; hide: LayerValues | null; data: GeoJSON.FeatureCollection }>();
+
+/** The features to draw: those whose box meets `win` (all without one), minus low-confidence
+ * areas of `hide` when low confidence is hidden. The same object while nothing changes. */
+export function visibleFeatures(geometry: GeoJSON.FeatureCollection, win: number[] | null,
+                                hide: LayerValues | null): GeoJSON.FeatureCollection {
+  const key = win ? win.join() : "";
+  const last = lastVisible.get(geometry);
+  if (last && last.win === key && last.hide === hide) return last.data;
+  const boxes = win ? featureBoxes(geometry) : null;
+  const features = geometry.features.filter((f, i) => {
+    if (boxes && win && (boxes[i * 4] > win[2] || boxes[i * 4 + 2] < win[0] || boxes[i * 4 + 1] > win[3] || boxes[i * 4 + 3] < win[1])) return false;
+    if (!hide) return true;
+    const v = hide.values[(f.properties as { id: string }).id];
+    return !v || v[2] !== "low";
+  });
+  const data = { type: "FeatureCollection", features } as GeoJSON.FeatureCollection;
+  lastVisible.set(geometry, { win: key, hide, data });
+  return data;
+}
+
 export function renderLevel(
   level: string,
   geometry: GeoJSON.FeatureCollection,
@@ -114,19 +139,12 @@ export function renderLevel(
   opts: RenderOptions,
 ): GeoJsonLayer {
   const vals = color.values;
-  const lowHidden = opts.confidence === "hide";
-  const win = opts.window, boxes = win ? featureBoxes(geometry) : null;
-  const features = geometry.features.filter((f, i) => {
-    if (boxes && win && (boxes[i * 4] > win[2] || boxes[i * 4 + 2] < win[0] || boxes[i * 4 + 1] > win[3] || boxes[i * 4 + 3] < win[1])) return false;
-    if (!lowHidden) return true;
-    const v = vals[(f.properties as { id: string }).id];
-    return !v || v[2] !== "low";
-  });
+  const data = visibleFeatures(geometry, opts.window ?? null, opts.confidence === "hide" ? color : null);
   const maxExtrude = extrude ? Math.max(extrude.max, 1e-9) : 1;
 
   return new GeoJsonLayer({
     id: `areas-${level}`,
-    data: { type: "FeatureCollection", features } as GeoJSON.FeatureCollection,
+    data,
     pickable: true,
     stroked: true,
     filled: true,
