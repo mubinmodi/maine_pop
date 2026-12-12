@@ -40,16 +40,23 @@ uv run synthpop --study-area config/study_area_cumberland.yaml --data data/cumbe
 ```bash
 scripts/build_counties.sh                  # all 16 (about an hour on an 8-core laptop)
 scripts/build_counties.sh knox waldo       # just these; JOBS=2 changes how many run at once
-uv run synthpop --study-area config/study_area_knox.yaml --data data/knox serve --port 8010
 ```
 
-Each county logs to `data/<county>/build.log`, and a failed county doesn't stop the others. Each county is still its own study area with its own map; there isn't yet one map of the whole state.
+Each county logs to `data/<county>/build.log`, and a failed county doesn't stop the others.
+
+**Every area on one server.** `serve --all` serves every built study area at http://localhost:8000: Portland (`data/out`) and each county in `data/<county>/out`. The landing page lists them, and the map's sidebar has a *Study area* picker. Each area's routes sit under `/a/<area>/` (`/a/york/api/schema`), the map's address names the area (`/map/?area=york`), and `/api/areas` lists them. Areas open on first use. Each health-model engine takes about 3 GB for a big county, so at most two stay loaded (`--max-engines`). Saved data points are shared: one saved in any area shows in all.
+
+```bash
+uv run synthpop serve --all
+```
+
+Each area is still its own map: there isn't yet one seamless map of the whole state.
 
 The state parcel layer leaves out some whole towns and most unorganized territory: about half the housing in Somerset and Piscataquis, a third in Penobscot and Waldo, under 3% in Cumberland, Sagadahoc, Hancock, Knox and Washington. There, each census block with 2020 people or housing that parcels cover less than 10% of becomes a **stand-in parcel**, keyed `block:<GEOID>`, and its households are placed within the block. Each county's validation report gives the share of housing on stand-ins.
 
 A study area is a place (`kind: place`, Portland) or a county (`kind: county`). In a county, every block group is fitted against the seed of the PUMA that contains it (from the Census 2020 tract-to-PUMA file), the county is the top map level, and the map loads synthetic people a few tracts at a time.
 
-**Front-end development:** run `uv run synthpop serve`, then `cd app && npm run dev` and open http://localhost:5173. Vite forwards `/api` and `/geo` to port 8000.
+**Front-end development:** run `uv run synthpop serve` (or `serve --all`), then `cd app && npm run dev` and open http://localhost:5173. Vite forwards `/api`, `/geo` and `/a` to port 8000.
 
 ## Deploy
 

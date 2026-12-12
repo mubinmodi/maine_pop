@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import duckdb
 import numpy as np
@@ -93,7 +95,9 @@ class Filter:
 
 class Atlas:
     def __init__(self, db: duckdb.DuckDBPyConnection, catalog: Catalog, out_dir: Path,
-                 engine: DataPointEngine | None = None, store: DataPointStore | None = None, meta: dict | None = None):
+                 engine: DataPointEngine | Callable[[], DataPointEngine | None] | None = None,
+                 store: DataPointStore | None = None, meta: dict | None = None,
+                 on_engine_load: Callable[["Atlas"], None] | None = None):
         # meta.json (from publish) says what the study area is; without it, Portland city.
         self.meta = {"top_level": "city", "name": "Portland city", "short_name": "Portland", **(meta or {})}
         self.top = self.meta["top_level"]
@@ -103,7 +107,12 @@ class Atlas:
         self.db = db
         self.catalog = catalog
         self.out = out_dir
-        self.engine = engine
+        # The data point engine holds every run's risk-factor cells (about 3 GB for Cumberland),
+        # so it may be given as a function and built only when a data point needs it.
+        self._engine_factory = engine if callable(engine) else None
+        self._engine = None if callable(engine) else engine
+        self._engine_lock = threading.Lock()
+        self.on_engine_load = on_engine_load
         self.store = store
         self._people: bytes | None = None
         self._main: pd.DataFrame | None = None
@@ -114,19 +123,51 @@ class Atlas:
 
     @classmethod
     def open(cls, out_dir: str | Path, catalog: Catalog,
-             datapoints_path: str | Path = ROOT / "config" / "datapoints.yaml") -> "Atlas":
+             datapoints_path: "str | Path | DataPointStore" = ROOT / "config" / "datapoints.yaml",
+             on_engine_load: Callable[["Atlas"], None] | None = None) -> "Atlas":
+        """`datapoints_path` may be a store shared by several study areas, so a data point
+        saved in one shows in all."""
         out = Path(out_dir)
         db = duckdb.connect()
-        db.execute(f"CREATE TABLE stats AS SELECT * FROM read_parquet('{out / 'area_stats.parquet'}')")
+        # Stats are read straight from the Parquet file: as fast as an in-memory copy for the
+        # app's queries (about 25 ms for a county's parcel layer), and 2 GB less per county.
+        db.execute(f"CREATE VIEW stats AS SELECT * FROM read_parquet('{out / 'area_stats.parquet'}')")
         db.execute(f"CREATE TABLE areas AS SELECT * FROM read_parquet('{out / 'areas.parquet'}')")
         db.execute(f"CREATE TABLE search_index AS SELECT * FROM read_parquet('{out / 'search.parquet'}')")
-        db.execute("CREATE INDEX stats_area ON stats(level, area_id)")
-        db.execute("CREATE INDEX stats_var ON stats(level, variable, category)")
         meta = json.loads((out / "meta.json").read_text()) if (out / "meta.json").exists() else {}
         top = meta.get("top_level", "city")
         city = db.execute("SELECT area_id FROM areas WHERE level = ?", [top]).fetchone()
-        engine = DataPointEngine(out, catalog, city[0], top) if city else None
-        return cls(db, catalog, out, engine, DataPointStore(datapoints_path, catalog), meta)
+        engine = (lambda: DataPointEngine(out, catalog, city[0], top)) if city else None
+        store = datapoints_path if isinstance(datapoints_path, DataPointStore) else DataPointStore(datapoints_path, catalog)
+        return cls(db, catalog, out, engine, store, meta, on_engine_load)
+
+    @property
+    def engine(self) -> DataPointEngine | None:
+        """The data point engine, built on first use."""
+        if self._engine is None and self._engine_factory is not None:
+            with self._engine_lock:
+                if self._engine is None:
+                    self._engine = self._engine_factory()
+                    if self.on_engine_load:
+                        self.on_engine_load(self)
+        return self._engine
+
+    @property
+    def engine_loaded(self) -> bool:
+        return self._engine is not None
+
+    def release_engine(self) -> None:
+        """Free the engine's memory; the next data point builds it again. Calls already
+        running keep the engine they hold."""
+        if self._engine_factory is not None:
+            self._engine = None
+
+    @property
+    def datapoints_available(self) -> bool:
+        """Whether data points can be computed here, without building the engine."""
+        if self._engine is not None or self._engine_factory is None:
+            return bool(self._engine and self._engine.available)
+        return (self.out / "cells_draws.parquet").exists()
 
     def _q(self, sql: str, params: list | None = None):
         """Run a query on its own cursor: the API calls the atlas from several threads,
@@ -160,8 +201,10 @@ class Atlas:
             "area": {"level": self.top, "name": self.meta["name"], "short_name": self.meta["short_name"],
                      **({"bbox": self.meta["bbox"]} if self.meta.get("bbox") else {})},
             "variables": totals + [v for v in base["variables"]] + saved,
-            "datapoints": {"available": bool(self.engine and self.engine.available), "factors": factors,
-                           "presets": [self._client_model(RiskModel.parse(p, self.catalog)) for p in PRESETS.values()]},
+            # Presets go without tract offsets: building them needs the engine, and the
+            # editor's first preview sends them.
+            "datapoints": {"available": self.datapoints_available, "factors": factors,
+                           "presets": [RiskModel.parse(p, self.catalog).to_dict() for p in PRESETS.values()]},
             "confidence": {"high": "CV ≤ 12%", "medium": "CV 12–40%", "low": "CV > 40%"},
             "disclosure": self.disclosure,
         }

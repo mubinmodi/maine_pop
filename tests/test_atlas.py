@@ -91,7 +91,11 @@ def test_csv_export_contains_the_selected_areas_population(atlas):
 
 
 def test_geojson_export_uses_json_null_for_missing_area_values(atlas):
-    # One area has no synthetic estimate for a category that exists elsewhere.
+    # One area has no synthetic estimate for a category that exists elsewhere. Stats are a
+    # view over the Parquet file, so the test edits a copy.
+    atlas.db.execute("CREATE TABLE stats_copy AS SELECT * FROM stats")
+    atlas.db.execute("DROP VIEW stats")
+    atlas.db.execute("ALTER TABLE stats_copy RENAME TO stats")
     atlas.db.execute(
         "DELETE FROM stats WHERE source = 'synthetic' AND level = 'block_group' "
         "AND area_id = ? AND variable = 'sex' AND category = 'female'", [BG_IN[0]],
@@ -202,3 +206,70 @@ def test_every_run_plays_as_the_same_document_rebuilt_from_shared_seeds(atlas):
         assert len({h for h in body["household"] if h >= 0}) == r["households"]
     with pytest.raises(KeyError):
         atlas.people("draw_99")
+
+
+# ---------------------------------------------------------------------- every area on one server
+
+@pytest.fixture
+def data_dir(out_dir, tmp_path):
+    """A data folder with two built areas: the fixture town at data/out, and a copy of it
+    standing in for a county at data/york/out."""
+    import shutil
+    data = tmp_path / "data"
+    shutil.copytree(out_dir, data / "out")
+    shutil.copytree(out_dir, data / "york" / "out")
+    meta = json.loads((data / "york" / "out" / "meta.json").read_text())
+    (data / "york" / "out" / "meta.json").write_text(json.dumps({**meta, "name": "York County, Maine", "short_name": "York County"}))
+    (data / "empty" / "out").mkdir(parents=True)          # never built: left out
+    return data
+
+
+def test_opening_an_area_builds_no_data_point_engine(atlas):
+    atlas.schema()
+    atlas.layer("block", "population", "total", "estimate", [])
+    assert not atlas.engine_loaded
+    assert atlas.engine is not None and atlas.engine_loaded
+
+
+def test_discover_areas_finds_every_built_area_place_first(data_dir):
+    from synthpop.api import discover_areas
+    areas = discover_areas(data_dir)
+    assert list(areas) == [next(iter(areas)), "york"] and len(areas) == 2
+    assert areas["york"] == data_dir / "york" / "out"
+
+
+def test_one_server_serves_every_area(data_dir, tmp_path, datapoints_path):
+    from synthpop.api import create_multi_app, discover_areas
+    areas = discover_areas(data_dir)
+    place = next(iter(areas))
+    client = TestClient(create_multi_app(areas, CATALOG_PATH, app_dir=tmp_path / "no-app", datapoints_path=datapoints_path))
+
+    listing = client.get("/api/areas").json()
+    assert [a["id"] for a in listing] == [place, "york"]
+    assert listing[1]["short_name"] == "York County"
+    assert client.get("/a/york/api/schema").json()["area"]["short_name"] == "York County"
+    assert client.get(f"/a/{place}/api/layer", params={"level": "block", "variable": "population"}).status_code == 200
+    assert client.get("/a/york/geo/block_group.geojson").status_code == 200
+    assert client.get("/a/nowhere/api/schema").status_code == 404
+    assert client.get("/a/york/geo/..%2Fmeta.geojson").status_code == 404
+    export = client.get("/a/york/api/export", params={"level": "block_group", "format": "csv"})
+    assert 'filename="york_county_block_group' in export.headers["content-disposition"]
+
+    # A data point saved in one area shows in every area.
+    saved = client.post(f"/a/{place}/api/datapoints", json={"id": "shared_risk", "label": "Shared", "baseline": 0.1})
+    assert saved.status_code == 200, saved.text
+    ids = [v["id"] for v in client.get("/a/york/api/schema").json()["variables"]]
+    assert "shared_risk" in ids
+
+
+def test_at_most_max_engines_stay_loaded(data_dir, catalog, datapoints_path):
+    from synthpop.api import AreaRegistry, discover_areas
+    areas = discover_areas(data_dir)
+    place = next(iter(areas))
+    registry = AreaRegistry(areas, catalog, DataPointStore(datapoints_path, catalog), max_engines=1)
+    registry.get(place).engine
+    assert registry.engines_loaded() == [place]
+    registry.get("york").engine
+    assert registry.engines_loaded() == ["york"]          # the first area's engine was freed
+    registry.get(place).engine                             # and is built again when needed
+    assert registry.engines_loaded() == [place]
