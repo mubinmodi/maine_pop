@@ -21,3 +21,13 @@ describe("mountAreaPicker", () => {
     expect(go).toHaveBeenCalledWith("knox");
   });
 });
+
+describe("groupAreas", () => {
+  it("puts the whole state first, then cities, then counties", async () => {
+    const { groupAreas } = await import("../src/areaPicker");
+    const g = groupAreas([...areas, { id: "maine", name: "Maine", short_name: "All of Maine", level: "state" }]);
+    expect(g.state.map((a) => a.id)).toEqual(["maine"]);
+    expect(g.places.map((a) => a.id)).toEqual(["portland"]);
+    expect(g.counties.map((a) => a.id)).toEqual(["york", "knox"]);
+  });
+});

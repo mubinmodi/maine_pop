@@ -50,7 +50,7 @@ Each county logs to `data/<county>/build.log`, and a failed county doesn't stop 
 uv run synthpop serve --all
 ```
 
-Each area is still its own map: there isn't yet one seamless map of the whole state.
+**All of Maine** is the first area, and the default: every county on one map (`synthpop/state.py`). Zoomed out, it shows all 16 counties, then the state's 407 tracts and 1,184 block groups. Blocks and parcels are too big to load for the whole state (692,677 parcels, 318 MB of GeoJSON), so from block zoom the map loads only the counties on screen, from each county's own files, and colors them on the state's scale. Clicks, search and households work across county lines; each is answered by the county it falls in. Each county is modelled on its own, so the state's numbers are the counties' numbers side by side. Two limits: health models run one county at a time (the state would need all 16 engines in memory at once), so the Health models tab shows only in a county's or Portland's own view; and a whole-state export of tracts or block groups takes about 15 seconds.
 
 The state parcel layer leaves out some whole towns and most unorganized territory: about half the housing in Somerset and Piscataquis, a third in Penobscot and Waldo, under 3% in Cumberland, Sagadahoc, Hancock, Knox and Washington. There, each census block with 2020 people or housing that parcels cover less than 10% of becomes a **stand-in parcel**, keyed `block:<GEOID>`, and its households are placed within the block. Each county's validation report gives the share of housing on stand-ins.
 

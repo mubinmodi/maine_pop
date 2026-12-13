@@ -2,10 +2,11 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import {
-  areaId, areaOf, deleteDatapoint, getAreas, exportUrl, getDetail, getGeometry, getLayer, getPeople, getPeopleRuns, getSchema, previewDatapoint, previewDetail,
+  areaId, areaOf, deleteDatapoint, getAreas, exportUrl, getCountiesGeometry, getDetail, getGeometry, getLayer, getPeople, getPeopleRuns, getSchema, previewDatapoint, previewDetail,
   saveDatapoint, type LayerValues, type People, type RiskModel, type Schema,
 } from "./api";
 import { mountAreaPicker } from "./areaPicker";
+import { countiesInView } from "./counties";
 import { mountControls, type State } from "./controls";
 import { openEditor } from "./editor";
 import { levelForZoom, levelLabel, zoomForLevel } from "./levels";
@@ -64,6 +65,7 @@ async function start() {
   let tracts: string[] = [];
   setAreaName(area.short_name);
   document.getElementById("area-name")!.textContent = area.short_name;
+  document.getElementById("area-state")!.hidden = area.level === "state";   // "Maine", not "Maine, Maine"
   document.title = `${area.short_name} Synthetic Population · Map`;
 
   const state: State = {
@@ -195,6 +197,16 @@ async function start() {
 
   // Big levels (a county's parcels and blocks) draw only the features near the screen: the
   // view plus one screen on every side, rebuilt when the view moves out of that window.
+  // The whole state's map: blocks and parcels load for the counties on screen only.
+  const byCounty = new Set(schema.levels.filter((l) => l.by_county).map((l) => l.id));
+  const countyAreas = (areas ?? []).filter((a) => a.level === "county");
+  let shownCounties: string[] = [];
+  const viewCounties = () => {
+    const b = map.getBounds();
+    return countiesInView(countyAreas, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+  };
+  const countiesChanged = () => byCounty.has(current.level) && viewCounties().sort().join() !== [...shownCounties].sort().join();
+
   let areaWindow: number[] | null = null;
   let windowGeometry: GeoJSON.FeatureCollection | null = null;   // the level areaWindow was made for
   const windowed = () => !!areaArgs && areaArgs[1].features.length > CULL_OVER;
@@ -260,14 +272,16 @@ async function start() {
     const height = heightLayer(state);
     const measure = editing ? "share" : state.measure;     // a draft data point is shown as its rate
     const vsCity = state.scheme === "vs_city" && measure === "share";
+    const counties = byCounty.has(level) ? viewCounties() : undefined;
+    shownCounties = counties ?? [];
     const colorReq = editing
       ? previewDatapoint(editing.model, level, measure, state.filters)
-      : getLayer(level, state.variable, state.category, state.measure, state.filters);
+      : getLayer(level, state.variable, state.category, state.measure, state.filters, counties);
     const [geometry, color, extrude, city] = await Promise.all([
-      getGeometry(level),
+      counties ? getCountiesGeometry(level, counties) : getGeometry(level),
       colorReq,
       // Heights are only fetched while 3D is on (heightLayer is null otherwise): a flat map never reads them.
-      height ? getLayer(level, height.variable, height.category, "estimate", []) : Promise.resolve(null),
+      height ? getLayer(level, height.variable, height.category, "estimate", [], counties) : Promise.resolve(null),
       vsCity && !editing ? getLayer(area.level, state.variable, state.category, "share", []) : Promise.resolve(null),
     ]).catch((e) => {
       if (my === seq) { loading = false; syncExport(); status.textContent = `Could not load ${plural(level)}: ${e.message}`; }
@@ -461,7 +475,7 @@ async function start() {
     // Never export a level that is being replaced: the buttons are disabled while one loads.
     onExport: (format: "csv" | "geojson") => {
       if (loading || !current.level) return;
-      window.location.href = exportUrl(current.level, format, state.filters);
+      window.location.href = exportUrl(current.level, format, state.filters, byCounty.has(current.level) ? shownCounties : undefined);
     },
   };
   const remountControls = () => { mountControls(controlsBody, schema, state, ui, handlers); mountPeople(); syncExport(); };
@@ -543,7 +557,10 @@ async function start() {
 
   let lastLevel = "";
   map.on("load", refresh);
-  map.on("moveend", () => { if (viewOutsideWindow()) draw(); });
+  map.on("moveend", () => {
+    if (countiesChanged()) refresh();             // the whole state's map moved onto another county's parcels
+    else if (viewOutsideWindow()) draw();
+  });
   map.on("zoomend", () => {
     const level = levelForZoom(schema.levels, map.getZoom()).id;
     if (level !== lastLevel) { lastLevel = level; refresh(); }
