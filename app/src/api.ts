@@ -17,7 +17,8 @@ export type RiskModel = {
   calibrate?: string; offsets?: Record<string, number>; offsets_error?: string;
 };
 export type Factor = { id: string; label: string; categories: Category[] };
-export type Level = { id: string; label: string; min_zoom: number; max_zoom: number };
+// by_county: on the whole state's map, this level loads only the counties on screen (blocks, parcels).
+export type Level = { id: string; label: string; min_zoom: number; max_zoom: number; by_county?: boolean };
 export type Schema = {
   levels: Level[]; compare_with: Record<string, string[]>; variables: Variable[];
   datapoints: { available: boolean; factors: Factor[]; presets: RiskModel[] };
@@ -80,8 +81,11 @@ const LAYER_CACHE_SIZE = 24;
 const layerCache = new Map<string, Promise<LayerValues>>();
 export const clearLayerCache = () => layerCache.clear();
 
-export const getLayer = (level: string, variable: string, category: string, measure: string, filters: Filter[]) => {
-  const url = `${base}/api/layer?${qs({ level, variable, category, measure, filters: filters.length ? JSON.stringify(filters) : undefined })}`;
+/** One level's values. On the whole state's map, `counties` asks for only those counties'
+ * areas (blocks, parcels), coloured on the state's scale. */
+export const getLayer = (level: string, variable: string, category: string, measure: string, filters: Filter[], counties?: string[]) => {
+  const url = `${base}/api/layer?${qs({ level, variable, category, measure, filters: filters.length ? JSON.stringify(filters) : undefined,
+                                        counties: counties?.join(",") })}`;
   let hit = layerCache.get(url);
   if (hit) layerCache.delete(url);                   // re-inserted below as the most recent
   else {
@@ -98,8 +102,8 @@ export const getDetail = (level: string, id: string) =>
 
 export const search = (q: string) => json<SearchHit[]>(`${base}/api/search?${qs({ q })}`);
 
-export const exportUrl = (level: string, format: "csv" | "geojson", filters: Filter[]) =>
-  `${base}/api/export?${qs({ level, format, filters: filters.length ? JSON.stringify(filters) : undefined })}`;
+export const exportUrl = (level: string, format: "csv" | "geojson", filters: Filter[], counties?: string[]) =>
+  `${base}/api/export?${qs({ level, format, filters: filters.length ? JSON.stringify(filters) : undefined, counties: counties?.join(",") })}`;
 
 async function send<T>(method: "POST" | "DELETE", url: string, body?: unknown): Promise<T> {
   const r = await fetch(url, {
@@ -148,4 +152,29 @@ const geoCache = new Map<string, Promise<GeoJSON.FeatureCollection>>();
 export const getGeometry = (level: string) => {
   if (!geoCache.has(level)) geoCache.set(level, json<GeoJSON.FeatureCollection>(`${base}/geo/${level}.geojson`));
   return geoCache.get(level)!;
+};
+
+// The whole state's big levels, a county at a time from each county's own route. A county's
+// parcels run to 50 MB of GeoJSON, so only the last few counties' shapes are kept.
+const COUNTY_GEO_KEPT = 4;
+const countyGeo = new Map<string, Promise<GeoJSON.FeatureCollection>>();
+const mergedGeo = new Map<string, Promise<GeoJSON.FeatureCollection>>();
+const keep = <T>(cache: Map<string, T>, key: string, make: () => T): T => {
+  let v = cache.get(key);
+  if (v === undefined) v = make();
+  else cache.delete(key);
+  cache.set(key, v);                                   // most recent last
+  while (cache.size > COUNTY_GEO_KEPT) cache.delete(cache.keys().next().value!);
+  return v;
+};
+
+/** Some counties' shapes at one level, as one collection: the same object for the same
+ * counties, so the map redraws no polygons while they stay on screen. */
+export const getCountiesGeometry = (level: string, counties: string[]) => {
+  const ids = [...new Set(counties)].sort();
+  return keep(mergedGeo, `${level}|${ids.join()}`, () => Promise.all(ids.map((c) => keep(countyGeo, `${level}|${c}`, () => {
+    const p = json<GeoJSON.FeatureCollection>(`/a/${encodeURIComponent(c)}/geo/${level}.geojson`);
+    p.catch(() => countyGeo.delete(`${level}|${c}`));
+    return p;
+  }))).then((parts) => ({ type: "FeatureCollection", features: parts.flatMap((fc) => fc.features) }) as GeoJSON.FeatureCollection));
 };

@@ -88,6 +88,15 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 
 
+def _counties(atlas, raw: str | None) -> dict:
+    """The `counties` argument, for an atlas that takes it (the whole state's)."""
+    if not raw:
+        return {}
+    if not hasattr(atlas, "counties"):
+        raise HTTPException(400, "counties only applies to the whole state")
+    return {"counties": [c for c in raw.split(",") if c]}
+
+
 def _area_routes(api: FastAPI, resolve: Callable[[Request], Atlas], prefix: str = "") -> None:
     """One study area's routes under `prefix`; `resolve` finds the request's atlas."""
 
@@ -105,9 +114,11 @@ def _area_routes(api: FastAPI, resolve: Callable[[Request], Atlas], prefix: str 
 
     @api.get(f"{prefix}/api/layer")
     def layer(request: Request, level: str, variable: str, category: str = "total", measure: str = "estimate",
-              filters: str | None = None):
+              filters: str | None = None, counties: str | None = None):
+        """`counties` (comma-separated area ids) is for the whole state: only those counties'
+        values, coloured on the state's scale."""
         atlas = resolve(request)
-        return _json(guard(lambda: atlas.layer(level, variable, category, measure, _filters(filters))))
+        return _json(guard(lambda: atlas.layer(level, variable, category, measure, _filters(filters), **_counties(atlas, counties))))
 
     @api.get(f"{prefix}/api/areas/{{level}}/{{area_id:path}}")
     def detail(request: Request, level: str, area_id: str):
@@ -154,9 +165,11 @@ def _area_routes(api: FastAPI, resolve: Callable[[Request], Atlas], prefix: str 
         return resolve(request).search(q)
 
     @api.get(f"{prefix}/api/export")
-    def export(request: Request, level: str, format: str = "csv", filters: str | None = None, ids: str | None = None):
+    def export(request: Request, level: str, format: str = "csv", filters: str | None = None, ids: str | None = None,
+               counties: str | None = None):
         atlas = resolve(request)
-        body, media = guard(lambda: atlas.export(level, format, ids.split(",") if ids else None, _filters(filters)))
+        body, media = guard(lambda: atlas.export(level, format, ids.split(",") if ids else None, _filters(filters),
+                                                 **_counties(atlas, counties)))
         ext = "csv" if format == "csv" else "geojson"
         name = _slug(atlas.meta["short_name"])
         return Response(body, media_type=media,
@@ -164,10 +177,12 @@ def _area_routes(api: FastAPI, resolve: Callable[[Request], Atlas], prefix: str 
 
     @api.get(f"{prefix}/geo/{{level}}.geojson")
     def geo(request: Request, level: str):
-        path = resolve(request).out / "geo" / f"{level}.geojson"
-        if not re.fullmatch(r"\w+", level) or not path.exists():
+        found = resolve(request).geometry(level) if re.fullmatch(r"\w+", level) else None
+        if found is None:
             raise HTTPException(404, f"no geometry for {level}")
-        return FileResponse(path, media_type="application/geo+json")
+        if isinstance(found, bytes):                 # built in memory (the whole state's tracts, say)
+            return Response(found, media_type="application/geo+json")
+        return FileResponse(found, media_type="application/geo+json")
 
 
 def create_app(out_dir: str | Path = ROOT / "data" / "out", catalog_path: str | Path = ROOT / "config" / "variables.yaml",
@@ -199,10 +214,16 @@ def discover_areas(data_dir: str | Path) -> dict[str, Path]:
     return areas
 
 
+STATE_AREA = "maine"
+
+
 class AreaRegistry:
     """Study areas opened on first use. Each data point engine is large (about 3 GB for
     Cumberland), so at most `max_engines` stay loaded: building one frees the least
-    recently built."""
+    recently built.
+
+    With two or more counties there is also the whole state, `maine` (synthpop/state.py),
+    listed first: every county side by side, made from the county areas themselves."""
 
     def __init__(self, areas: dict[str, Path], catalog: Catalog, store: DataPointStore, max_engines: int = 2):
         self.paths = dict(areas)
@@ -214,12 +235,30 @@ class AreaRegistry:
         self._engines: OrderedDict[str, Atlas] = OrderedDict()
         self._lock = threading.Lock()
         self._area_locks = {k: threading.Lock() for k in self.paths}
+        self.county_ids = [k for k, m in self.meta.items() if m.get("top_level") == "county"]
+        self._state = None
+        self._state_lock = threading.Lock()
+
+    @property
+    def has_state(self) -> bool:
+        return len(self.county_ids) >= 2
 
     def listing(self) -> list[dict]:
-        return [{"id": k, "name": m.get("name", k), "short_name": m.get("short_name", k), "level": m.get("top_level", "city"),
-                 **({"bbox": m["bbox"]} if m.get("bbox") else {})} for k, m in self.meta.items()]
+        areas = [{"id": k, "name": m.get("name", k), "short_name": m.get("short_name", k), "level": m.get("top_level", "city"),
+                  **({"bbox": m["bbox"]} if m.get("bbox") else {})} for k, m in self.meta.items()]
+        if self.has_state:
+            boxes = [m["bbox"] for k, m in self.meta.items() if k in self.county_ids and m.get("bbox")]
+            bbox = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+            areas.insert(0, {"id": STATE_AREA, "name": "Maine", "short_name": "All of Maine", "level": "state", "bbox": bbox})
+        return areas
 
-    def get(self, area: str) -> Atlas:
+    def get(self, area: str):
+        if area == STATE_AREA and self.has_state and area not in self.paths:
+            with self._state_lock:
+                if self._state is None:
+                    from .state import StateAtlas
+                    self._state = StateAtlas({k: self.get(k) for k in self.county_ids})
+            return self._state
         if area not in self.paths:
             raise HTTPException(404, f"no study area {area!r}")
         if area not in self._open:
@@ -245,7 +284,8 @@ def create_multi_app(areas: dict[str, Path], catalog_path: str | Path = ROOT / "
                      app_dir: str | Path = ROOT / "app" / "dist",
                      datapoints_path: str | Path = ROOT / "config" / "datapoints.yaml",
                      password: str | None = None, user: str = "synthpop", max_engines: int = 2) -> FastAPI:
-    """Every study area on one server. Data points are shared: one saved in any area shows in all."""
+    """Every study area on one server, and with two or more counties the whole state
+    (`maine`) as the default. Data points are shared: one saved in any area shows in all."""
     if not areas:
         raise ValueError("no built study areas: run `synthpop build` for at least one")
     catalog = Catalog.load(catalog_path)

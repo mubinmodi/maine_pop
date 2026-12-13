@@ -256,16 +256,27 @@ class Atlas:
     def layer(self, level: str, variable: str, category: str = "total", measure: str = "estimate",
               filters: list[Filter] | None = None) -> dict:
         """Values for every area at one level, for colouring or extruding the map."""
+        rows, passing = self.layer_rows(level, variable, category, filters)
+        return {"level": level, "variable": variable, "category": category, **self._layer_from(rows, measure, passing)}
+
+    def layer_rows(self, level: str, variable: str, category: str = "total",
+                   filters: list[Filter] | None = None) -> tuple[pd.DataFrame, set[str] | None]:
+        """A layer's rows (area_id, estimate, se, share, share_se, confidence) and the areas
+        passing the filters (None without filters): what layer() is built from."""
         self._check(level, variable)
-        out = self._layer_from(self._frame(level, variable, category), measure, self._passing(level, filters or []))
-        return {"level": level, "variable": variable, "category": category, **out}
+        return self._frame(level, variable, category), self._passing(level, filters or [])
 
     @staticmethod
-    def _layer_from(rows: pd.DataFrame, measure: str, passing: set[str] | None) -> dict:
+    def _layer_from(rows: pd.DataFrame, measure: str, passing: set[str] | None, keep: np.ndarray | None = None) -> dict:
+        """Map values from layer rows. Breaks and max come from every row; with `keep`, a mask,
+        only those rows' values are sent (one county's parcels, coloured on the state's scale)."""
         value = rows["share"] if measure == "share" else rows["estimate"]
         error = rows["share_se"] if measure == "share" else rows["se"]
         positive = value[value > 0]
         breaks = positive.quantile([0.2, 0.4, 0.6, 0.8]).round(6).tolist() if len(positive) else []
+        top = float(value.max()) if len(value) else 0.0
+        if keep is not None:
+            rows, value, error = rows[keep], value[keep], error[keep]
         ids = rows["area_id"].tolist()
         ok = [True] * len(ids) if passing is None else [a in passing for a in ids]
         return {
@@ -274,7 +285,7 @@ class Atlas:
                 ids, np.round(value.to_numpy(float), 6).tolist(), np.round(error.to_numpy(float), 6).tolist(),
                 rows["confidence"].tolist(), ok)},
             "fields": ["value", "se", "confidence", "passes_filters"],
-            "breaks": breaks, "max": float(value.max()) if len(value) else 0.0,
+            "breaks": breaks, "max": top,
             "filtered_count": None if passing is None else len(passing),
         }
 
@@ -459,6 +470,14 @@ class Atlas:
                 "estimate": round(r.estimate, 3), "se": round(r.se, 3), "share": round(r.share, 5),
                 "share_se": round(r.share_se, 5), "confidence": r.confidence}
         return out
+
+    def has_area(self, level: str, area_id: str) -> bool:
+        return self._q("SELECT 1 FROM areas WHERE level = ? AND area_id = ? LIMIT 1", [level, area_id]).fetchone() is not None
+
+    def geometry(self, level: str) -> Path | None:
+        """The published GeoJSON file for one level, if there is one."""
+        path = self.out / "geo" / f"{level}.geojson"
+        return path if path.exists() else None
 
     def area(self, level: str, area_id: str) -> dict:
         row = self._q("SELECT * FROM areas WHERE level = ? AND area_id = ?", [level, area_id]).fetchdf()
